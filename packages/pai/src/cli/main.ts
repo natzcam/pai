@@ -6,6 +6,7 @@ import type { Readable } from 'node:stream'
 import { hostname } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import QRCode from 'qrcode'
 import type { BootstrapNode } from 'hyperdht'
 import { Host } from '../host/host.js'
 import { createIdentity, joinDevice } from '../identity.js'
@@ -19,7 +20,7 @@ import type { DeviceList } from './control.js'
 
 export interface CliIo extends Env {
   stdout: { write (s: string): unknown }
-  stderr: { write (s: string): unknown }
+  stderr: { write (s: string): unknown, isTTY?: boolean }
   stdin: Readable & { isTTY?: boolean }
   signal?: AbortSignal
 }
@@ -35,9 +36,10 @@ Set up this computer (once)
                               of your running devices
 
 Your devices (through the running daemon)
-  device invite [--hours <h>] a one-use code for the pai app's Join (or
-                              another computer's init --device); this
-                              daemon has to be running when it's used
+  device invite [--hours <h>] a one-use pairing code (and, at a terminal,
+                              its QR) for the pai app's Join (or another
+                              computer's init --device); this daemon has to
+                              be running when it's used
   device list [--json]        your identity's devices, and which are
                               connected now
   device remove <device>      take a lost phone or an old computer out
@@ -157,7 +159,10 @@ async function device (args: string[], flags: Flags, io: CliIo): Promise<number>
       if (hours !== undefined && !(hours > 0)) throw new CliError('--hours must be a positive number', 2)
       const res = await control<{ code: string, expires: number }>(await at(), 'POST', { action: 'invite', ...(hours ? { hours } : {}) })
       io.stdout.write(`${res.code}\n`)
-      io.stderr.write(`One use, until ${new Date(res.expires).toISOString()}. In the pai app: Join, then this code (or on a computer: pai init --device <code>). Keep pai daemon running until it's used.\n`)
+      // At a terminal, the code as a QR for the app's Scan too (the code
+      // alone stays on stdout, for a pipe).
+      if (io.stderr.isTTY) io.stderr.write(await QRCode.toString(res.code, { type: 'terminal', small: true }))
+      io.stderr.write(`One use, until ${new Date(res.expires).toISOString()}. In the pai app: Join, then scan it or type this code (or on a computer: pai init --device <code>). Keep pai daemon running until it's used.\n`)
       return 0
     }
     case 'list': {

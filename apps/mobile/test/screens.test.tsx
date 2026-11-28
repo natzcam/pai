@@ -12,6 +12,14 @@ jest.mock('../src/worklet', () => ({
     wipe: jest.fn(async () => ({ joined: false }))
   }
 }))
+// The camera: a button that "scans" a code.
+jest.mock('expo-camera', () => {
+  const { Pressable, Text } = jest.requireActual('react-native')
+  return {
+    useCameraPermissions: () => [{ granted: true }, async () => ({ granted: true })],
+    CameraView: ({ onBarcodeScanned }: { onBarcodeScanned: (r: { data: string }) => void }) => <Pressable accessibilityLabel='fake camera' onPress={() => { for (let i = 0; i < 3; i++) onBarcodeScanned({ data: ' 7KQ2-9XHM-0000-0000-0000\n' }) }}><Text>camera</Text></Pressable>
+  }
+})
 jest.mock('../src/secrets', () => ({ lockWanted: async () => true, setLockWanted: async () => {} }))
 jest.mock('../src/Lock', () => ({ canLock: async () => true }))
 
@@ -28,6 +36,19 @@ describe('Join', () => {
     expect(await screen.findByText('Nobody answered the invite')).toBeTruthy()
     expect(pai.join).toHaveBeenCalledWith('CODE', 'phone')
     expect(onJoined).not.toHaveBeenCalled()
+  })
+
+  it('scans a pairing code and joins with it at once', async () => {
+    pai.join.mockResolvedValueOnce({ joined: true })
+    const onJoined = jest.fn()
+    await render(<Join onJoined={onJoined} />)
+    await fireEvent.press(screen.getByText('Scan'))
+    await fireEvent.press(await screen.findByLabelText('fake camera'))
+    await waitFor(() => { expect(pai.join).toHaveBeenCalledWith('7KQ2-9XHM-0000-0000-0000', 'phone') })
+    // Several frames of one QR: one join.
+    expect(pai.join).toHaveBeenCalledTimes(1)
+    await waitFor(() => { expect(onJoined).toHaveBeenCalledWith({ joined: true }) })
+    expect(screen.queryByLabelText('fake camera')).toBeNull()
   })
 })
 

@@ -63,8 +63,9 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    default the folder you're in). The agents may work only in those
    folders. Keep it running: the agents run here.
 3. **Add your phone:** `pai device invite` prints a pairing code (like
-   `7KQ2-9XHM-…`, one use, good for a day); in the app, Join with it. Another computer joins the same way, with
-   `pai init --device <code>`.
+   `7KQ2-9XHM-…`, one use, good for a day) and, at a terminal, its QR. In
+   the app, Join: Scan the QR, or paste or type the code. Another
+   computer joins the same way, with `pai init --device <code>`.
 4. **In the app:** Agents lists each of your computers that's running, with
    its agents. New agent makes one: where it runs, what runs it, its folder
    (or, for a local model, the model), and what it may do on its own:
@@ -94,7 +95,7 @@ pai init [--name <n>]               a new identity, this computer its first devi
 pai init --device <code>            this computer joins your identity instead
 pai daemon [--root <dir>]...        host agents for your phone
            [--claude-config <dir>]  the agents' own Claude Code config folder
-pai device invite [--hours <h>]     a one-use code for the app's Join
+pai device invite [--hours <h>]     a one-use code (and its QR) for the app's Join
 pai device list [--json]            your devices, and which are connected
 pai device remove <device>          take a lost phone or an old computer out
 pai id                              your identity and this device

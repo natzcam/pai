@@ -49,6 +49,14 @@
           "color": "#2F5D50"
         }
       ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "pai uses the camera to scan the pairing code your computer shows.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
       "expo-status-bar",
       [
         "expo-secure-store",

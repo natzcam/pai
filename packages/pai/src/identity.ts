@@ -45,7 +45,7 @@ export interface JoinOptions {
   // The new device's name.
   name?: string
   bootstrap?: unknown
-  // Give up after this long. Default a day.
+  // Give up after this long. Default 5 minutes (pairing.ts).
   timeout?: number
   signal?: AbortSignal
 }

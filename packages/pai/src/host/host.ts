@@ -112,7 +112,7 @@ const NOTIFY_AFTER = 15_000
 const MAX_PHONES = 16
 
 interface Pending { agent: string, tool: string, resolve: (v: Verdict) => void }
-interface Running { abort: AbortController, token: string, mcp: string }
+interface Running { abort: AbortController, token: string, mcp: string, ended?: Promise<void> }
 
 export class Host {
   readonly #opts: HostOptions
@@ -186,12 +186,15 @@ export class Host {
     this.#closed = true
     for (const t of this.#timers) clearTimeout(t)
     this.#timers.clear()
-    for (const r of this.#running.values()) r.abort.abort()
+    const turns = [...this.#running.values()]
+    for (const r of turns) r.abort.abort()
     for (const pid of this.#pids) killGroup(pid)
     for (const p of this.#pending.values()) p.resolve({ allow: false, message: 'The host is shutting down' })
     this.#pending.clear()
     for (const w of this.#waiters) w()
     await new Promise<void>((resolve) => { this.#server ? this.#server.close(() => { resolve() }) : resolve() })
+    // Each stopped turn keeps its session and says it's done before the end.
+    await Promise.all(turns.map(async (r) => { await r.ended?.catch(() => {}) }))
     await this.#saving
   }
 
@@ -326,7 +329,7 @@ export class Host {
     this.#running.set(a.id, run)
     this.#tokens.set(run.token, a.id)
     const user = this.#emit({ agent: a.id, kind: 'user', text })
-    void (async () => {
+    run.ended = (async () => {
       let end: { error: string | null, cost: number | null }
       try {
         end = await this.#turn(a, text, run, user.seq)

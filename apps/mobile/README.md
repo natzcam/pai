@@ -20,7 +20,8 @@ it over the worklet's IPC.
 ## Using it
 
 1. On a computer that runs your pai daemon: `pai device invite`.
-2. In the app: a name for the phone, the code, Join. The daemon has to be
+2. In the app: a name for the phone, then Scan the QR it shows (that joins
+   at once), or paste or type the code and Join. The daemon has to be
    running while the phone joins (it hands the phone your identity).
 3. **Agents** lists your agents. A computer running `pai daemon`
    (with `--root <dir>` for each folder its agents may use) shows up there

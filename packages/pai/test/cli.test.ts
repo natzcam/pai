@@ -6,14 +6,14 @@ import { run } from '../src/cli/main.js'
 import { useTestnet, waitFor } from './helpers.js'
 
 // Runs `pai <args>` in-process; `signal` stops a daemon.
-function cli (args: string[], opts: { cwd: string, signal?: AbortSignal }): { done: Promise<number>, out: () => string, err: () => string } {
+function cli (args: string[], opts: { cwd: string, signal?: AbortSignal, tty?: boolean }): { done: Promise<number>, out: () => string, err: () => string } {
   let out = ''
   let err = ''
   const done = run(args, {
     cwd: opts.cwd,
     env: {},
     stdout: { write: (s: string) => { out += s } },
-    stderr: { write: (s: string) => { err += s } },
+    stderr: { write: (s: string) => { err += s }, isTTY: opts.tty === true },
     stdin: new PassThrough(),
     ...(opts.signal ? { signal: opts.signal } : {})
   })
@@ -53,7 +53,14 @@ describe('pai', () => {
     const invite = cli(['device', 'invite', '--home', home], { cwd })
     expect(await invite.done).toBe(0)
     const code = invite.out().trim()
+    expect(code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/)
     expect(invite.err()).toMatch(/One use/)
+    // Not at a terminal: no QR; at one, the QR too (on stderr: stdout is the code alone).
+    expect(invite.err()).not.toMatch(/[▀▄█]/)
+    const shown = cli(['device', 'invite', '--home', home], { cwd, tty: true })
+    expect(await shown.done).toBe(0)
+    expect(shown.out().trim()).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/)
+    expect(shown.err()).toMatch(/[▀▄█]/)
 
     const laptop = join(await tempdir('laptop'), 'pai')
     const join2 = cli(['init', '--device', code, '--name', 'laptop', '--home', laptop, ...net()], { cwd })

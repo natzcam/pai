@@ -52,7 +52,9 @@ devices hold.
 - **Joining** (`pairing.ts`): `inviteDevice` makes a pairing code, 95
   random bits and a check character as 20 Crockford base32 characters
   (`7KQ2-…`; case, dashes, O and I/L don't matter; a mistyped character
-  is caught at once), used once and lapsing after a day. Both sides
+  is caught at once), used once and lapsing after a day. At a terminal,
+  `pai device invite` also draws it as a QR (on stderr; stdout is the code
+  alone, for a pipe), which the app's Join scans. Both sides
   derive a DHT topic and a key from it (HKDF). The inviting device
   listens on the topic; the new device (`joinDevice`) connects on a swarm
   of its own, with the key pair it will use, and each side sends a MAC

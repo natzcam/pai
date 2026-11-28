@@ -470,6 +470,23 @@ describe('a host', () => {
     }
   }, 60_000)
 
+  it('closing mid-turn keeps the turn\'s session, and says it\'s done', async () => {
+    const { host: h, root, storage } = await host()
+    const a = await h.createAgent({ name: 'coder', cwd: root })
+    h.send(a.id, 'sleep')
+    await until(h, 0, (e) => e.kind === 'user')
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    await h.close()
+    const again = new Host({ storage, roots: [root] })
+    await again.open()
+    try {
+      expect(again.agents()[0]!.session).toMatch(/^s-/)
+      expect((await again.history(a.id)).at(-1)).toMatchObject({ kind: 'done', ok: false })
+    } finally {
+      await again.close()
+    }
+  }, 30_000)
+
   it('keeps its socket short, and leaves another running host\'s alone', async () => {
     const deep = join(await tempdir('d'), 'a-folder-with-a-long-name'.repeat(4))
     await mkdir(deep, { recursive: true })

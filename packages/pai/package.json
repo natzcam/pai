@@ -54,13 +54,15 @@
     "hyperbee": "^2.27.3",
     "hyperdht": "^6.34.1",
     "hyperswarm": "^4.17.2",
-    "protomux": "^3.13.0"
+    "protomux": "^3.13.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
+    "@pai/config": "workspace:*",
     "@types/node": "^26.6.5",
+    "@types/qrcode": "^1.5.6",
     "tsup": "^9.0.0",
     "typescript": "^7.0.2",
-    "vitest": "^5.0.5",
-    "@pai/config": "workspace:*"
+    "vitest": "^5.0.5"
   }
 }
