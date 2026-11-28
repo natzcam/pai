@@ -9,7 +9,7 @@ built, its design moves into [DESIGN.md](./DESIGN.md) and leaves this file.
 **The idea.** The phone app's main screen becomes a group chat: the group's
 people and agents in one thread. A person can talk to an agent, an agent can
 answer a person, and anyone can @mention a role or a member. Next to the real
-agents (harnesses with tools, see `src/harness.ts`), a group can add **raw
+agents (harnesses with tools, see `packages/pai/src/harness.ts`), a group can add **raw
 model members**: a model API call with no tools, no workspace and no files.
 
 **Why.** Hosted apps already put several models in one chat (Poe, ChatHub,

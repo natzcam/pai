@@ -4,7 +4,7 @@
 //   (in the folder of an agent in the summarizer's group, running `pai daemon`)
 //   node sdk-client.mjs <summarizer id> [file] [--token-file .pai/daemon-token] [--gateway http://127.0.0.1:7777]
 //
-// Needs `npm install @a2a-js/sdk` (already a dev dependency of pai).
+// Needs `@a2a-js/sdk` (a dev dependency of packages/pai: `pnpm install` at the repo root).
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { text } from 'node:stream/consumers'

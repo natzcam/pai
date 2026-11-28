@@ -1,0 +1,23 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+# Metro can't follow pnpm's symlinked node_modules, and bare-pack and
+# bare-link (apps/mobile/scripts) need every dependency of the worklet
+# reachable by a plain node_modules walk from the repo root, so the tree is
+# hoisted, npm-like.
+nodeLinker: hoisted
+
+# React Native's peer ranges are loose; don't fail the install over them.
+strictPeerDependencies: false
+autoInstallPeers: true
+
+overrides:
+  # bare-type 1.5+ needs js_is_detachable_arraybuffer, which
+  # react-native-bare-kit 0.16's Bare lacks (apps/mobile/scripts/link-addons.mjs
+  # checks the Android addons against it).
+  bare-type: 1.4.0
+
+allowBuilds:
+  esbuild: true
+  "@parcel/watcher": false

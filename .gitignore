@@ -7,3 +7,4 @@ examples/**/.pai
 examples/**/.pai-*
 examples/**/pai.json
 .claude/worktrees/
+.turbo

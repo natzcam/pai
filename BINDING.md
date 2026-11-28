@@ -237,7 +237,7 @@ groups.
   devices and sets the card. The identity's devices are its indexers: the
   creating device from the start, a device added later once it has
   written (`device.hello`), since Autobase stalls on indexers that never
-  write. Device checks use its latest view. Rules: `src/devices/state.ts`.
+  write. Device checks use its latest view. Rules: `packages/pai/src/devices/state.ts`.
 - **The secret:** 32 random bytes every device of the identity holds.
   HKDF-SHA256 over it, salt `pai/identity/v1`, derives `auth` (for the
   identity's MAC in the proof, Section 4.2) and `topic`, which the
@@ -360,7 +360,7 @@ agent decides whom to accept from its own replica.
   policy of any group caller and receiver are both in allows it; a job is
   judged by its own group's.
 - **Job board:** members post jobs to the group's Autobase and claim,
-  release, finish and cancel them by the rules in `src/group/jobs.ts`.
+  release, finish and cancel them by the rules in `packages/pai/src/group/jobs.ts`.
   Leases run out, and memberships lapse, by the group's clock: the latest
   time any admin's op carries, never the time a member's op claims. An op
   counts as made at its time or the clock, whichever is later; a claim's
@@ -395,7 +395,7 @@ agent decides whom to accept from its own replica.
   who does what, and how it ended.
 - **Workflows:** a member starts a workflow (`flow.start`), and the
   group's rules post its steps as jobs as they become ready, by
-  `src/group/flows.ts`. A step's `if` tests a step it waits for (its
+  `packages/pai/src/group/flows.ts`. A step's `if` tests a step it waits for (its
   result equals or contains some text, trimmed and in any case, or it
   failed); a step whose test doesn't hold, or that waits only for steps
   that didn't run, is skipped.
@@ -419,7 +419,7 @@ agent decides whom to accept from its own replica.
   the set of admins, and to how many admins such a change needs, take
   `k` of the `n` current admins (by default a majority). The ops and the
   rules that apply them are in the reference implementation,
-  `src/group/state.ts`.
+  `packages/pai/src/group/state.ts`.
 - **Joining:** an admin makes a one-use invite, and the new agent redeems it
   with [blind pairing](https://github.com/holepunchto/blind-pairing). The
   code people pass around is the invite, base64url, then optionally `.`

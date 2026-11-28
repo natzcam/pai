@@ -120,15 +120,17 @@ How it works: [DESIGN.md](./DESIGN.md). The protocol: [BINDING.md](./BINDING.md)
 
 ## Install
 
-Needs Node.js 20 or later. pai isn't on npm yet, so build it from source:
+Needs Node.js 22.13 or later and [pnpm](https://pnpm.io) 11 (pai itself runs on
+Node 20+, but pnpm 11 needs 22.13). pai isn't on npm yet, so build it from source:
 
 ```sh
 git clone https://github.com/natzcam/pai && cd pai
-npm install && npm run build
-npm link                                 # puts `pai` on your PATH
+pnpm install && pnpm build
+(cd packages/pai && pnpm add --global "link:$PWD")   # puts `pai` on your PATH
 ```
 
-Do this on each machine that runs an agent.
+`pnpm add --global` needs pnpm's global bin folder on your PATH (`pnpm setup`
+does that once). Do this on each machine that runs an agent.
 
 ## Usage
 
@@ -863,7 +865,7 @@ pai job done <id> "Looks good"      # or: pai job fail <id> "why", pai job relea
 A workflow step for such a role is how a workflow waits for a person's
 approval.
 
-**On your phone.** The app in [`mobile/`](mobile/README.md) does a
+**On your phone.** The app in [`apps/mobile/`](apps/mobile/README.md) does a
 person's part from a phone: it joins your identity as one more device
 (`pai device invite` on a computer, then the code in the app) and shows
 what waits on you. You answer questions, take jobs, and answer a
@@ -1108,30 +1110,41 @@ Two things carry versions, both 1:
 
 ## Development
 
+A pnpm workspace, run with [Turborepo](https://turborepo.com):
+
+| Package | What it is |
+| --- | --- |
+| `packages/pai` | `pai`: the library, the daemon and the `pai` command |
+| `packages/worklet` | `@pai/worklet`: pai's core for Bare, for the phone |
+| `apps/mobile` | `@pai/mobile`: the phone app (Expo) |
+| `packages/config` | `@pai/config`: the shared tsconfig |
+
 ```sh
-npm install
-npm run typecheck
-npm test        # unit tests + integration tests on a local HyperDHT testnet
-npm run build   # tsup bundle + tsc declarations into dist/
+pnpm install
+pnpm typecheck
+pnpm test        # every package's tests; pai's run on a local HyperDHT testnet
+pnpm build       # pai: tsup bundle + tsc declarations into packages/pai/dist/
+pnpm --filter pai test               # one package
 ```
 
-The phone app and its worklet build and test on their own; see
-[mobile/README.md](mobile/README.md). CI (`.github/workflows/ci.yml`) runs
+The phone app's own build is in
+[apps/mobile/README.md](apps/mobile/README.md). CI (`.github/workflows/ci.yml`) runs
 all the tests, and builds the Android app.
 
 ### Releasing
 
 pai isn't published yet. The npm name `pai` belongs to another package, so
 a release needs a scoped name (say `@natzcam/pai`: `name` in
-package.json, and the README's install line). Then:
+packages/pai/package.json, and the README's install line). Then:
 
 ```sh
-npm run typecheck && npm test && npm run build
-npm version <x.y.z>           # tags the commit
-npm publish --access public   # a scoped package is private by default
+pnpm typecheck && pnpm test && pnpm build
+(cd packages/pai && npm version <x.y.z> --no-git-tag-version)
+git commit -am v<x.y.z> && git tag v<x.y.z>
+(cd packages/pai && pnpm publish --access public)   # a scoped package is private by default
 ```
 
-`npm pack --dry-run` shows what ships: `dist/` only.
+`pnpm pack --dry-run` in `packages/pai` shows what ships: `dist/` only.
 
 ## License
 

@@ -94,12 +94,12 @@ groups both sides are in.
 
 pai carries two versions, both 1:
 
-- **The protocol** (`PAI_VERSION`, `src/protocol/channel.ts`): everything
+- **The protocol** (`PAI_VERSION`, `packages/pai/src/protocol/channel.ts`): everything
   on a connection, as BINDING.md specifies. It's the first field of the
   channel handshake. Two agents on different versions refuse each other
   before checking proofs, and both say which versions they run
   (`pai/refused` carries the refuser's).
-- **A group's rules** (`RULES`, `src/group/state.ts`): how the group's
+- **A group's rules** (`RULES`, `packages/pai/src/group/state.ts`): how the group's
   Autobase is folded into its state. It's in the group's own log (see
   Rules versions, under Groups), so a group moves to new rules at one
   point in the log that every replica agrees on.
@@ -154,13 +154,13 @@ flowchart LR
   message gets the same task (BINDING.md, Section 3.4).
 - **The key pair** is `agent.key`: the 64-byte Ed25519 secret key (seed,
   then public key) as hex, mode 600, made on first start
-  (`src/store/key-file.ts`). It's checked on load: the public half must match
+  (`packages/pai/src/store/key-file.ts`). It's checked on load: the public half must match
   the seed. Losing it means a new agent id. An app that keeps it elsewhere
   (the phone, in the OS's key store) passes it as `keyPair`, and then no
   `agent.key` is read or written.
 - **One agent per folder:** `ready()` takes `pai.lock` (created exclusively,
   holding the pid) and `close()` releases it. A lock whose process is gone is
-  taken over (`src/util/lock.ts`).
+  taken over (`packages/pai/src/util/lock.ts`).
 
 ### Cards: validation and watching
 
@@ -230,7 +230,7 @@ for task ownership and policy.
 
 A group is a roster, policy, a job board and workflows, kept in one
 [Autobase](https://github.com/holepunchto/autobase) (7.x) that every member
-replicates (`src/group/`; wire format in BINDING.md, Section 4.2). Admins
+replicates (`packages/pai/src/group/`; wire format in BINDING.md, Section 4.2). Admins
 change the group; members write their own ops and work items; every agent
 enforces the same state. Nothing is central: there's no server, and any
 member can be offline. Execution stays A2A: the base coordinates, while
@@ -238,8 +238,8 @@ messages and results go over the `a2a/v1` channel.
 
 An identity can be in up to 32 groups (counting any it can't open: see
 below). `GroupIdentity`
-(`src/identity/group.ts`) holds the identity and its devices, and one
-`GroupMembership` (`src/group/membership.ts`) per group: its base, seed
+(`packages/pai/src/identity/group.ts`) holds the identity and its devices, and one
+`GroupMembership` (`packages/pai/src/group/membership.ts`) per group: its base, seed
 epochs, topics, admission, job board, workflows and the tasks shared in
 it. Groups don't see each other: each has its own roster, policy, board
 and tasks, and a group's members learn nothing of the identity's other
@@ -266,7 +266,7 @@ say why.
   against its author's standing *at that point in the linearized order*
   and skips (never throws on) one that breaks a rule, so one bad op can't
   stall the base for anyone.
-- **The view** (`src/group/state.ts`, a Hyperbee): `meta` (with the
+- **The view** (`packages/pai/src/group/state.ts`, a Hyperbee): `meta` (with the
   group's own name, `title`, from `init`), `admin/<id>`,
   `member/<id>`, `writer/<key>` (writer → identity), `removed/<id>`,
   `invite/<id>`, `proposal/<pid>`, `quorum`, `policy/<name>`, `epoch` and
@@ -349,7 +349,7 @@ re-checks every connection on each.
 
 An agent is an **identity** that runs on one or more **devices**
 (failover, a laptop and a server, a phone), so a lost device can be cut
-off without changing the agent's id (`src/devices/`). The identity is the
+off without changing the agent's id (`packages/pai/src/devices/`). The identity is the
 same in every group it's in, and so are its devices.
 
 - **The identity** is its own Autobase: its key is the identity's id, the
@@ -556,7 +556,7 @@ replica there has it.
 ## Job board
 
 Work any member posts to the group, and whichever member may claim it runs
-it (`src/group/jobs.ts`, `src/jobs/worker.ts`). The board records who does
+it (`packages/pai/src/group/jobs.ts`, `packages/pai/src/jobs/worker.ts`). The board records who does
 what and how it ended; the work itself is an ordinary A2A task.
 
 ### Ops
@@ -695,7 +695,7 @@ A person takes part in jobs in two ways.
 
 ## Workflows
 
-A workflow is up to 32 steps (`src/group/flows.ts`), each a job spec: `to`,
+A workflow is up to 32 steps (`packages/pai/src/group/flows.ts`), each a job spec: `to`,
 a text template, and optionally `lease` and the job limits; or a
 sub-workflow. `after` names earlier steps it waits for, so the steps form
 no cycles (a repeat runs them again as a new round instead). Templates use
@@ -808,7 +808,7 @@ are in).
   `schedule.set`, and again as each step is posted. CLI `pai flow
   start|list|get|cancel|schedule|schedules|unschedule`, gateway
   `/pai/flows` and `/pai/schedules`.
-- **Writing one** (src/group/flow-guide.ts), for people and coding agents
+- **Writing one** (packages/pai/src/group/flow-guide.ts), for people and coding agents
   alike: `pai flow guide` prints the format, patterns and how to work on
   one, then the group's roles and members (names, roles, and each agent's
   card description and skills, read through the daemon). `pai flow check`
@@ -848,7 +848,7 @@ are in).
 Either side can send requests over the channel. An incoming payload that isn't
 a valid envelope or frame gets `-32600 Invalid Request` with `id: null`.
 
-The JSON-RPC endpoint (`RpcConnection` in `src/protocol/rpc.ts`) doesn't care
+The JSON-RPC endpoint (`RpcConnection` in `packages/pai/src/protocol/rpc.ts`) doesn't care
 how envelopes travel: it's built on an `Outbox` (`send(envelope)`), and
 incoming envelopes are pushed in with `rpc.receive(envelope)`. That keeps
 other transports, such as an HTTP bridge, easy to add.
@@ -951,7 +951,7 @@ sequenceDiagram
   end
 ```
 
-**Stream rules** (server side; `endsStream` in `src/task/task.ts`):
+**Stream rules** (server side; `endsStream` in `packages/pai/src/task/task.ts`):
 
 - The first item is `{ task }`, or a single `{ message }` for a stateless
   reply. The Task is sent on the handler's first change, so it already shows
@@ -1016,7 +1016,7 @@ task. Tasks are sorted in memory, which is fine at one agent's scale.
 
 ## Task lifecycle
 
-Enforced by `src/task/task.ts`. Any other transition throws
+Enforced by `packages/pai/src/task/task.ts`. Any other transition throws
 `InvalidTransitionError`. The diagram uses short names; on the wire each is
 `TASK_STATE_<NAME>`, e.g. `TASK_STATE_INPUT_REQUIRED`.
 
@@ -1128,8 +1128,10 @@ the spec's wrappers, so they are the same JSON as on the wire.
 
 ## Source layout
 
+A pnpm workspace run with Turborepo. pai itself is `packages/pai`:
+
 ```
-src/
+packages/pai/src/
   index.ts              public exports
   pai.ts                Pai: lifecycle, connections, routing to identities
   peer.ts               Peer: client-side A2A methods
@@ -1177,15 +1179,16 @@ src/
   cli/config.ts         pai.json, the groups file (the identity, its groups, the default)
   cli/handlers.ts       --echo and --exec handlers, reply formatting
   harness.ts            --harness: Claude Code, Codex and Antigravity as handlers
-test/                   vitest, integration tests on a hyperdht testnet
-mobile/worklet/         pai's core for Bare (the phone): PhoneNode, its IPC, Node built-ins mapped to Bare's
-mobile/app/             the phone app (Expo): a device of its person's identity, for the people in the loop
+packages/pai/test/      vitest, integration tests on a hyperdht testnet
+packages/worklet/       pai's core for Bare (the phone): PhoneNode, its IPC, Node built-ins mapped to Bare's
+packages/config/        the shared tsconfig
+apps/mobile/            the phone app (Expo): a device of its person's identity, for the people in the loop
 ```
 
 ## Offline delivery
 
 A message can wait for an offline recipient at a **mailbox**: an agent that
-stays online and holds sealed envelopes for others (`src/mailbox/`; wire
+stays online and holds sealed envelopes for others (`packages/pai/src/mailbox/`; wire
 format in BINDING.md, Section 7).
 
 ```mermaid
@@ -1352,7 +1355,7 @@ on the local side, push notifications.
 
 ## The web page (`pai ui`)
 
-`GET /ui` on the gateway serves one page (`src/daemon/ui.ts`: plain HTML
+`GET /ui` on the gateway serves one page (`packages/pai/src/daemon/ui.ts`: plain HTML
 and script, no build step) over the gateway's own endpoints: the inbox of
 every group, and the board, workflows and roster of the group picked at
 the top (kept in the page's URL as `?group=`; the daemon's default
@@ -1421,8 +1424,8 @@ out, debugging, and calling agents from shell scripts or other languages.
   messages with UnsupportedOperation. `--bootstrap` and `--timeout` are
   daemon (and join) options. `pai id` reads the identity from the groups
   file, and prints the device and the default group on stderr.
-- **`--harness`** (`src/harness.ts`): a coding agent's CLI run headless
-  per message, in its own process group (`src/util/spawn.ts`, shared with
+- **`--harness`** (`packages/pai/src/harness.ts`): a coding agent's CLI run headless
+  per message, in its own process group (`packages/pai/src/util/spawn.ts`, shared with
   `--exec`), with only the environment its login, network and locale need
   (`HOME`, `PATH`, XDG, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, API keys,
   proxies and CA certificates: never the session that started the

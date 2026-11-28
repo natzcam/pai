@@ -1,6 +1,0 @@
-node_modules
-.expo
-android
-ios
-# Made by npm run build:worklet
-worklet/
