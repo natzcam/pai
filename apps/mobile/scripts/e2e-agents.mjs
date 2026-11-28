@@ -14,7 +14,7 @@
 // repo root). Over the public DHT, like the app.
 import { execFileSync, spawn } from 'node:child_process'
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
-import { hostname, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { PACKAGE, adb, containing, exactly, find, sleep, step, tap, type } from './android.mjs'
@@ -37,7 +37,7 @@ try {
   copyFileSync(path.join(appDir, '..', '..', 'packages', 'pai', 'test', 'fake-claude.cjs'), path.join(fakes, 'claude'))
   chmodSync(path.join(fakes, 'claude'), 0o755)
   execFileSync('git', ['init', '-q'], { cwd: path.join(code, 'app') })
-  pai('init', '--name', 'me')
+  pai('init', '--name', 'desk')
   daemon = spawn(process.execPath, [bin, 'daemon', '--root', code], { cwd: desk, env, stdio: ['ignore', 'pipe', 'inherit'] })
   await new Promise((resolve, reject) => {
     let out = ''
@@ -55,7 +55,7 @@ try {
   await type(exactly('Invite code'), invite)
   await tap(exactly('Join'))
   await tap(exactly('New agent'), { timeout: 180_000 })
-  await tap(exactly(hostname()), { timeout: 120_000 })
+  await tap(exactly('desk'), { timeout: 120_000 })
 
   step('makes an agent in a folder it picks on the host')
   await tap(exactly(`Open ${code}`))
@@ -63,6 +63,10 @@ try {
   await tap(exactly('Use this folder'))
   await type(exactly('Agent name'), 'coder')
   await tap(exactly('Make the agent'), { scroll: true })
+  // The first agent is when the app asks about notifications (no push
+  // credentials in a test build, so not now).
+  const notNow = Object.assign((v) => v.toLowerCase() === 'not now', { toString: () => '"Not now"' })
+  await tap(notNow, { timeout: 20_000 }).then(() => { console.log('  (asked about notifications: not now)') }, () => { console.log('  (no notifications prompt)') })
   await tap(containing('coder'), { timeout: 30_000 })
 
   step('asks it to run a command, and says no')
