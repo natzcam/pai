@@ -31,6 +31,13 @@ export interface SharedTasks extends TaskAccess {
 }
 
 // Another device of the same identity, connected (see Identity.connected).
+// Methods an identity serves to its own other devices only (the caller is
+// checked first): GroupIdentity.addService.
+export interface OwnService {
+  serves (method: string): boolean
+  serve (method: string, params: unknown, device: string): Promise<unknown>
+}
+
 export interface OwnPeer {
   id: Uint8Array
   readonly closed: boolean

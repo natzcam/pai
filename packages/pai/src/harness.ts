@@ -70,7 +70,7 @@ interface Adapter {
 // The longest single argument Linux takes (MAX_ARG_STRLEN), for harnesses
 // that only take the prompt as one.
 const MAX_ARG = 128 * 1024 - 1
-const READ_TOOLS = 'Read,Grep,Glob'
+export const READ_TOOLS = 'Read,Grep,Glob'
 
 const ADAPTERS: Record<HarnessName, Adapter> = {
   claude: {
@@ -140,7 +140,7 @@ const ADAPTERS: Record<HarnessName, Adapter> = {
 // What a harness gets from the daemon's environment: the system, the
 // locale, where its login lives (or its API keys), and the network's
 // proxies and certificates.
-const ENV_KEEP = [
+export const ENV_KEEP = [
   'HOME', 'PATH', 'USER', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ',
   'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
   'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT',

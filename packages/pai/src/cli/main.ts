@@ -33,6 +33,7 @@ import type { GroupState } from '../daemon/client.js'
 import { lockStorage } from '../util/lock.js'
 import { describe, echoHandler, execHandler, stateName, userText } from './handlers.js'
 import { HARNESSES, harnessHandler, harnessName, sessionsFile } from '../harness.js'
+import { Host } from '../host/host.js'
 import { interactive } from './interactive.js'
 
 export interface CliIo extends Env {
@@ -209,6 +210,16 @@ gateway to other agents
          [--answer-within <s>]
                               a run that asks a question gives up after this
                               many seconds without an answer (default a day)
+         [--host]             also host coding agents for this identity's
+                              phone: it starts, configures and talks to them,
+                              and approves what they do (Claude Code so far)
+         [--root <dir>]       a folder the host's agents may work in (more
+                              than one: repeat; default: this folder)
+         [--claude-config <dir>]
+                              the agents' own Claude Code config folder, so
+                              they don't use your settings, hooks and
+                              CLAUDE.md (log in once: CLAUDE_CONFIG_DIR=<dir>
+                              claude)
          [--listen <host:port>]
                               the gateway's address, default 127.0.0.1:7777.
                               Local A2A clients call other agents at
@@ -283,6 +294,9 @@ const OPTIONS = {
   listen: { type: 'string' },
   worker: { type: 'boolean' },
   'answer-within': { type: 'string' },
+  host: { type: 'boolean' },
+  root: { type: 'string', multiple: true },
+  'claude-config': { type: 'string' },
   // job post|get
   wait: { type: 'boolean' },
   lease: { type: 'string' },
@@ -526,14 +540,35 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   const answerWithin = flags['answer-within'] === undefined ? undefined : Number(flags['answer-within']) * 1000
   if (answerWithin !== undefined && !(answerWithin > 0)) throw new CliError('--answer-within is a number of seconds (Infinity: no limit)', 2)
   if (answerWithin !== undefined && !flags.worker) throw new CliError('--answer-within is for --worker', 2)
+  if (!flags.host && (flags.root !== undefined || flags['claude-config'] !== undefined)) throw new CliError('--root and --claude-config are for --host', 2)
   const identity = await identityFor(config)
+  const agentHost = flags.host
+    ? new Host({
+      storage: config.storage,
+      roots: (flags.root ?? ['.']).map((r) => resolve(io.cwd, r)),
+      env: io.env,
+      ...(flags['claude-config'] !== undefined ? { claudeConfigDir: resolve(io.cwd, flags['claude-config']) } : {})
+    })
+    : null
+  if (agentHost) {
+    try {
+      await agentHost.open()
+    } catch (err) {
+      throw new CliError(`Can't start the host: ${(err as Error).message}`)
+    }
+    identity.addService(agentHost)
+  }
   // --worker --group: one group's board; otherwise every group's.
   const only = flags.worker ? chosenGroup(flags.group, io) : undefined
-  const pai = await open({ config, identity, card, flags, ...(handler ? { handler } : {}), ...(onRequest ? { onRequest } : {}) })
+  const pai = await open({ config, identity, card, flags, ...(handler ? { handler } : {}), ...(onRequest ? { onRequest } : {}) }).catch(async (err) => {
+    await agentHost?.close()
+    throw err
+  })
   if (only !== undefined) {
     try {
       identity.group(only)
     } catch (err) {
+      await agentHost?.close()
       await pai.close()
       throw new CliError((err as Error).message, 2)
     }
@@ -574,7 +609,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
       // Jobs only once the daemon is fully up: a failed start holds no claims.
       startWorkers()
       await writeDaemonAddress(config, { url: gateway.url, pid: process.pid })
-      io.stdout.write(`${card.name} is listening${flags.proxy ? `, in front of ${flags.proxy}` : ''}${modes ? '' : ' (calls only: it answers no messages)'}${flags.mailbox ? ', and is a mailbox' : ''}${flags.worker ? `, and takes jobs${only !== undefined ? ` in ${only}` : ''}` : ''}\n`)
+      io.stdout.write(`${card.name} is listening${flags.proxy ? `, in front of ${flags.proxy}` : ''}${modes ? '' : ' (calls only: it answers no messages)'}${flags.mailbox ? ', and is a mailbox' : ''}${flags.worker ? `, and takes jobs${only !== undefined ? ` in ${only}` : ''}` : ''}${agentHost ? ', and hosts agents for your phone' : ''}\n`)
       io.stdout.write(`id: ${identity.self}\n`)
       io.stdout.write(`device: ${hex(pai.id)}\n`)
       const names = (): string => identity.groups().map((g) => g.name).join(', ') || 'none yet (pai group create <name>, or pai group join <code>)'
@@ -607,6 +642,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   } finally {
     await closeWorkers()
     exec?.stop()
+    await agentHost?.close()
     await pai.close()
   }
   return 0

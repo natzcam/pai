@@ -13,7 +13,7 @@ import { DeviceBase, OWN_IDENTITY, replicaNamespace } from '../devices/base.js'
 import { PaiRpcError } from '../errors.js'
 import { ErrorCodes } from '../protocol/jsonrpc.js'
 import { hex } from '../util/replica.js'
-import type { AgentRecord, HandshakeContext, Identity, OwnPeer, SharedTasks, SwarmLike } from './types.js'
+import type { AgentRecord, HandshakeContext, Identity, OwnPeer, OwnService, SharedTasks, SwarmLike } from './types.js'
 
 // What an identity's devices all hold: the identity (its base's key, the
 // id other agents know it by) and a secret only its devices have, which
@@ -113,6 +113,8 @@ export class GroupIdentity implements Identity {
   #deviceMember: { close (): Promise<void> } | null = null
   // This identity's other devices, connected now.
   #ownPeers = new Map<string, OwnPeer>()
+  // More methods only this identity's other devices may call (a host's).
+  readonly #services: OwnService[] = []
   #pulling: Promise<void> = Promise.resolve()
   #pullTimer: NodeJS.Timeout | null = null
   #adding: Promise<unknown> = Promise.resolve()
@@ -548,15 +550,36 @@ export class GroupIdentity implements Identity {
 
   // ---- this identity's devices ----
 
-  // Requests from this identity's other devices (see #pull).
+  // Requests from this identity's other devices (see #pull), and the
+  // services added with addService.
   serves (method: string): boolean {
-    return method === GROUPS || method === GROUPS_CHANGED || method === ADD_WRITERS
+    return method === GROUPS || method === GROUPS_CHANGED || method === ADD_WRITERS || this.#services.some((s) => s.serves(method))
+  }
+
+  // Serves methods only this identity's other devices may call.
+  addService (service: OwnService): void {
+    this.#services.push(service)
+  }
+
+  // This identity's other devices connected now, by Noise key (hex).
+  ownDevices (): string[] {
+    for (const [device, peer] of this.#ownPeers) if (peer.closed) this.#ownPeers.delete(device)
+    return [...this.#ownPeers.keys()]
+  }
+
+  // Calls a method on another device of this identity, connected now.
+  async requestOwn (device: string, method: string, params?: unknown): Promise<unknown> {
+    const peer = this.#ownPeers.get(device)
+    if (!peer || peer.closed) throw new Error(`Device ${device.slice(0, 8)}… isn't connected`)
+    return await peer.request(method, params)
   }
 
   async serve (method: string, params: unknown, device: string): Promise<unknown> {
     if (this.#claims.get(device) !== this.#identity || this.#proofs.get(device)?.own !== true || this.#own?.hasDevice(device) !== true) {
       throw PaiRpcError.a2a(ErrorCodes.InvalidRequest, 'NOT_OWN_DEVICE', 'Only another device of this identity can ask that')
     }
+    const service = this.#services.find((s) => s.serves(method))
+    if (service) return await service.serve(method, params, device)
     if (method === GROUPS) {
       return { groups: this.groups().map((g) => ({ name: g.name, key: b64(g.entry.key), seed: b64(g.entry.seed) })) }
     }

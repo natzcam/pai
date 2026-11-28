@@ -43,3 +43,6 @@ export type { ProxyOptions } from './daemon/proxy.js'
 
 export { run as runCli } from './cli/main.js'
 export type { CliIo } from './cli/main.js'
+export { Host, AGENT_MODES, HOST_METHODS, HOST_PREFIX } from './host/host.js'
+export type { HostAgent, HostEvent, HostOptions, AgentMode } from './host/host.js'
+export type { OwnService } from './identity/types.js'
