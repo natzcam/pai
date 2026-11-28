@@ -1,14 +1,13 @@
 // Your agents, in one place: those on your computers (each running `pai
-// daemon --host`: Claude Code, Codex, or a local model) and those in
+// daemon`: Claude Code, Codex, or a local model) and those in
 // Anthropic's cloud. From here you make one, open its chat, and change or
-// remove it, and set where a computer's notifications go.
+// remove it. A notification's tap opens its agent's chat here.
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
-import * as Clipboard from 'expo-clipboard'
 import * as hosts from './hosts'
 import type { AgentMode, Harness, Host, HostAgent, LocalServer } from './hosts'
-import { pai } from './worklet'
+import { clearAgent, ensureNotificationPermission, giveToken, onOpen, opening } from './notifications'
 import * as cloud from './cloud'
 import type { CloudAgent } from './cloud'
 import { Chat } from './Chat'
@@ -20,7 +19,6 @@ type Screen =
   | { at: 'cloud-chat', agent: CloudAgent }
   | { at: 'new' }
   | { at: 'settings' }
-  | { at: 'notify', host: Host }
 
 const MODES: Array<{ mode: AgentMode, label: string, about: string }> = [
   { mode: 'ask', label: 'Ask me', about: 'Anything that changes things waits for your yes.' },
@@ -37,11 +35,31 @@ const HARNESSES: Array<{ harness: Harness, label: string, about: string }> = [
 export function Agents (): ReactNode {
   const [screen, setScreen] = useState<Screen>({ at: 'list' })
   const back = (): void => { setScreen({ at: 'list' }) }
+  // A notification tapped: its agent's chat, once its computer is found.
+  useEffect(() => {
+    const alive = { current: true }
+    const off = onOpen((o) => {
+      // Claimed at once: a remount meanwhile doesn't look for it again.
+      opening(o)
+      void (async () => {
+        for (let tries = 0; tries < 10 && alive.current; tries++) {
+          const host = (await hosts.hosts().catch(() => [])).find((h) => h.device === o.host)
+          const agent = host ? (await hosts.agents(host.device).catch(() => [])).find((a) => a.id === o.agent) : undefined
+          if (!alive.current) return
+          if (host && agent) {
+            setScreen({ at: 'host-chat', host, agent })
+            return
+          }
+          await new Promise((resolve) => setTimeout(resolve, 3000))
+        }
+      })()
+    })
+    return () => { alive.current = false; off() }
+  }, [])
   if (screen.at === 'host-chat') return <HostChat host={screen.host} agent={screen.agent} onBack={back} />
   if (screen.at === 'cloud-chat') return <CloudChat agent={screen.agent} onBack={back} />
   if (screen.at === 'new') return <NewAgent onDone={back} />
   if (screen.at === 'settings') return <CloudSettings onDone={back} />
-  if (screen.at === 'notify') return <HostNotify host={screen.host} onDone={back} />
   return <AgentList open={setScreen} />
 }
 
@@ -56,6 +74,7 @@ function AgentList ({ open }: { open: (s: Screen) => void }): ReactNode {
     setInCloud(await cloud.cloudAgents().catch(() => []))
     try {
       const list = await hosts.hosts()
+      for (const h of list) giveToken(h.device)
       setFound(await Promise.all(list.map(async (host) => {
         try {
           return { host, agents: await hosts.agents(host.device), error: null }
@@ -87,8 +106,8 @@ function AgentList ({ open }: { open: (s: Screen) => void }): ReactNode {
       {found !== null && found.length === 0 && (
         <Card style={{ marginTop: 12 }}>
           <Body>No computer is hosting agents right now.</Body>
-          <Small>On a computer of yours, run your daemon as a host, in the folder its agents may work in:</Small>
-          <Body mono>pai daemon --host</Body>
+          <Small>On a computer of yours, run pai, with the folders its agents may work in:</Small>
+          <Body mono>pai daemon --root ~/code</Body>
           <Small>It shows up here within a minute. Cloud agents work without one.</Small>
         </Card>
       )}
@@ -99,7 +118,6 @@ function AgentList ({ open }: { open: (s: Screen) => void }): ReactNode {
           {agents?.map((a) => (
             <AgentRow key={a.id} name={a.name} detail={a.harness === 'local' ? `local · ${a.model ?? ''}` : `${a.harness}${a.model ? ` · ${a.model}` : ''} · ${short(a.cwd)}`} busy={a.busy} waiting={a.waiting} onPress={() => { open({ at: 'host-chat', host, agent: a }) }} />
           ))}
-          <Row><Button kind='plain' label='Notifications' onPress={() => { open({ at: 'notify', host }) }} /></Row>
         </Section>
       ))}
 
@@ -132,14 +150,12 @@ function AgentRow ({ name, detail, busy, waiting, onPress }: { name: string, det
 function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBack: () => void }): ReactNode {
   const chat = hosts.useHostChat(host.device, agent.id)
   const diff = useCallback(async () => await hosts.diff(host.device, agent.id), [host.device, agent.id])
-  // The groups it can write workflows for: yours, as this phone has them.
-  const [groups, setGroups] = useState<Array<{ id: string, name: string }>>([])
-  useEffect(() => {
-    if (host.info.flows !== true) return
-    pai.status().then((s) => { setGroups(s.groups.map((g) => ({ id: g.id, name: g.name }))) }, () => {})
-  }, [host.info.flows])
+  // What its notifications said is on screen now.
+  useEffect(() => { clearAgent(agent.id) }, [agent.id, chat.items.length])
+  // The first message is when notifications start to matter.
+  const actions = { ...chat.actions, send: async (text: string) => { await chat.actions.send(text); void ensureNotificationPermission() } }
   const local = agent.harness === 'local'
-  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} onBack={onBack} groups={groups} {...(local ? {} : { diff, canAlways: true })} />
+  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} {...(local ? {} : { diff, canAlways: true })} />
 }
 
 function CloudChat ({ agent, onBack }: { agent: CloudAgent, onBack: () => void }): ReactNode {
@@ -177,6 +193,7 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
       } else if (where !== null && cwd !== null) {
         await hosts.createAgent(where.device, { name: name.trim(), harness, cwd, mode, ...(model.trim() ? { model: model.trim() } : {}), ...(instructions.trim() ? { instructions: instructions.trim() } : {}) })
       }
+      if (where !== 'cloud') void ensureNotificationPermission()
       onDone()
     } catch (err) {
       setError((err as Error).message)
@@ -198,7 +215,7 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
 
       {where !== null && where !== 'cloud' && (
         <Section title='What runs it'>
-          {HARNESSES.filter((h) => where.info.harnesses.some((x) => x.name === h.harness && x.chat)).map((h) => (
+          {HARNESSES.filter((h) => where.info.harnesses.some((x) => x.name === h.harness)).map((h) => (
             <Pressable key={h.harness} onPress={() => { setHarness(h.harness); setModel('') }} accessibilityRole='radio' accessibilityState={{ selected: harness === h.harness }} accessibilityLabel={h.label}>
               <Card style={{ borderColor: harness === h.harness ? t.accent : t.line }}>
                 <Text style={[styles.name, { color: harness === h.harness ? t.accent : t.text }]}>{h.label}</Text>
@@ -314,59 +331,6 @@ function LocalPicker ({ host, server, model, onPick }: { host: Host, server: str
       <Row><Button kind='plain' label='Look there' disabled={url.trim() === ''} onPress={() => { look(url.trim()) }} /></Row>
       {error !== null && <Note color={t.danger}>{error}</Note>}
     </Section>
-  )
-}
-
-// Where a computer's notifications go: an ntfy topic (ntfy.sh, or a
-// server of yours), which the ntfy app on this phone subscribes to. The
-// host posts there when an agent needs your yes or is done, and the app
-// isn't showing it: which agent, never what it said.
-function HostNotify ({ host, onDone }: { host: Host, onDone: () => void }): ReactNode {
-  const t = useTheme()
-  const [url, setUrl] = useState<string | null | undefined>(undefined)
-  const [server, setServer] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => { hosts.notifyUrl(host.device).then(setUrl, (err: Error) => { setError(err.message) }) }, [host.device])
-  const set = async (to: { url: string | null } | { server?: string }): Promise<void> => {
-    setBusy(true)
-    setError(null)
-    try {
-      setUrl(await hosts.setNotify(host.device, to))
-    } catch (err) {
-      setError((err as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
-      <Row><Button kind='plain' label='Done' onPress={onDone} /></Row>
-      <Section title={`Notifications from ${host.info.name || host.name || 'this computer'}`}>
-        <Small>When an agent there needs your yes or is done and pai isn’t open on its chat, the computer posts to an ntfy topic. Install the ntfy app on this phone and subscribe to the topic to get them, even when pai is closed.</Small>
-        <Small>A notification says which agent and what happened, never what it said or what it wants to run. On ntfy.sh, anyone who knows the topic can read it, so the computer makes a long random one.</Small>
-        {url === undefined && error === null && <Small>Reading…</Small>}
-        {url === null && (
-          <>
-            <Field value={server} onChangeText={setServer} placeholder='Your own ntfy server (optional; default ntfy.sh)' accessibilityLabel='ntfy server' autoCapitalize='none' autoCorrect={false} />
-            <Button label='Turn on' busy={busy} onPress={() => { void set(server.trim() ? { server: server.trim() } : {}) }} />
-          </>
-        )}
-        {typeof url === 'string' && (
-          <Card>
-            <Small>Subscribe to this in the ntfy app (it got a test notification just now):</Small>
-            <Body mono>{url}</Body>
-            <Row>
-              <Button label={copied ? 'Copied' : 'Copy'} onPress={() => { Clipboard.setStringAsync(url).then(() => { setCopied(true) }, () => {}) }} />
-              <Button kind='plain' label='New topic' busy={busy} onPress={() => { void set({ server: url.slice(0, url.lastIndexOf('/')) }) }} />
-              <Button kind='danger' label='Turn off' busy={busy} onPress={() => { void set({ url: null }) }} />
-            </Row>
-          </Card>
-        )}
-        {error !== null && <Note color={t.danger}>{error}</Note>}
-      </Section>
-    </ScrollView>
   )
 }
 

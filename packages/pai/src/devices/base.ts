@@ -4,19 +4,14 @@ import { Replica, hex, viewMark } from '../util/replica.js'
 import { apply, readDevices } from './state.js'
 import type { DeviceOp, Devices } from './state.js'
 
-// Where in an agent's group Corestore its own identity base lives, and
-// where replicas of other members' identity bases do.
+// Where in the device's Corestore its identity's base lives.
 export const OWN_IDENTITY = 'identity'
 
-export function replicaNamespace (identity: string): string {
-  return `identity/${identity}`
-}
-
-// One replica of an identity's Autobase: its devices, card and signers.
+// One replica of an identity's Autobase: its devices and signers.
 // Emits 'change' when that state moves.
 export class DeviceBase extends Replica {
   protected override readonly what = 'its identity\'s devices'
-  state: Devices = { devices: [], removed: [], card: null, signers: [], deviceWriters: [] }
+  state: Devices = { devices: [], removed: [], signers: [], deviceWriters: [] }
   #mark = ''
   #greeting: Promise<void> | null = null
 

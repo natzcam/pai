@@ -4,10 +4,9 @@
 // host answers with the person's verdict.
 
 import { writeFile } from 'node:fs/promises'
-import { READ_TOOLS } from '../harness.js'
 import { spawnGroup } from '../util/spawn.js'
 import { APPROVER_TOOL } from './approver.js'
-import { clip, jsonLines, startError, summarize } from './turn.js'
+import { READ_TOOLS, clip, jsonLines, startError, summarize } from './turn.js'
 import type { TurnContext, TurnResult } from './turn.js'
 
 export async function claudeTurn (ctx: TurnContext): Promise<TurnResult> {

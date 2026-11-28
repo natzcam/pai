@@ -7,10 +7,7 @@ import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Host } from '../src/host/host.js'
-import type { FlowTools, HostEvent, HostOptions } from '../src/host/host.js'
-import { checkFlow } from '../src/group/flow-guide.js'
-import { GroupIdentity, createIdentity, joinDevice } from '../src/identity/group.js'
-import { loadKeyPair } from '../src/store/key-file.js'
+import type { HostEvent, HostOptions } from '../src/host/host.js'
 import { useTestnet, waitFor } from './helpers.js'
 
 // A stand-in for claude -p (see its top comment).
@@ -30,7 +27,7 @@ async function serve (handle: (req: IncomingMessage, body: string, res: ServerRe
 }
 
 describe('a host', () => {
-  const { agent, tempdir, bootstrap } = useTestnet()
+  const { tempdir } = useTestnet()
 
   async function host (opts: Partial<HostOptions> = {}): Promise<{ host: Host, root: string, storage: string }> {
     const storage = await tempdir('host')
@@ -65,7 +62,7 @@ describe('a host', () => {
     try {
       const info = await h.info()
       expect(info.name).toBe('desk')
-      expect(info.harnesses.find((x) => x.name === 'claude')).toMatchObject({ installed: true, chat: true })
+      expect(info.harnesses.find((x) => x.name === 'claude')).toMatchObject({ installed: true })
       await mkdir(join(root, 'app'))
       expect((await h.folders(root)).dirs).toEqual([join(root, 'app')])
       await expect(h.createAgent({ name: 'x', cwd: '/' })).rejects.toThrow(/outside the folders/)
@@ -234,7 +231,7 @@ describe('a host', () => {
   it('runs a Codex agent through its app-server: chat, resume, approvals, stop, modes', async () => {
     const { host: h, root } = await host()
     try {
-      expect((await h.info()).harnesses.find((x) => x.name === 'codex')).toMatchObject({ installed: true, chat: true })
+      expect((await h.info()).harnesses.find((x) => x.name === 'codex')).toMatchObject({ installed: true })
       const a = await h.createAgent({ name: 'cx', harness: 'codex', cwd: root, instructions: 'Be brief.' })
       expect(a).toMatchObject({ harness: 'codex', mode: 'ask', url: null })
 
@@ -389,84 +386,45 @@ describe('a host', () => {
     }
   }, 60_000)
 
-  it('has an agent write a workflow: the guide, the check, and its problems sent back to fix', async () => {
-    const flows: FlowTools = {
-      group: (ref) => { if (ref !== undefined && ref !== 'team') throw new Error(`No group named ${ref}`); return { id: 'g1', name: 'team' } },
-      guide: async () => '## This group\n\nYou are me.\n',
-      check: async (_group, spec) => checkFlow(spec)
-    }
-    const { host: h, root } = await host({ flows })
-    try {
-      expect((await h.info()).flows).toBe(true)
-      const a = await h.createAgent({ name: 'coder', cwd: root })
-      expect(() => { h.send(a.id, 'x', { flow: { group: 'other' } }) }).toThrow(/No group named other/)
-
-      // Asked with the guide; its workflow passes and is shown.
-      h.send(a.id, 'a review loop', { flow: {} })
-      let events = await until(h, 0, (e) => e.kind === 'flow')
-      expect(events.find((e) => e.kind === 'user')).toMatchObject({ text: 'a review loop' })
-      expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: expect.stringMatching(/^guided/) })
-      expect(events.at(-1)).toMatchObject({ kind: 'flow', group: 'g1', groupName: 'team', spec: { name: 'w', steps: [{ name: 'a' }] }, problems: [], fixing: false })
-
-      // In the same session, a reminder instead of the guide; a workflow
-      // with problems goes back to the agent, which fixes it.
-      h.send(a.id, 'now write it badly', { flow: { group: 'team' } })
-      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'flow' && e.problems.length === 0)
-      expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: expect.stringMatching(/^reminded/) })
-      const bad = events.find((e) => e.kind === 'flow')!
-      expect(bad).toMatchObject({ problems: [expect.stringContaining('"depends"')], fixing: true })
-      expect(events.find((e) => e.kind === 'user' && e.auto === true)).toMatchObject({ text: expect.stringContaining('Fix these') })
-      expect(events.filter((e) => e.kind === 'done')).toHaveLength(2)
-      await until(h, events.at(-1)!.seq - 1, (e) => e.kind === 'done')
-      expect(h.agents()[0]!.session).toMatch(/^s-/)
-
-      // Without groups, no workflows.
-      const plain = await host()
-      try {
-        const b = await plain.host.createAgent({ name: 'b', cwd: plain.root })
-        expect(() => { plain.host.send(b.id, 'x', { flow: {} }) }).toThrow(/can't read your groups/)
-      } finally {
-        await plain.host.close()
-      }
-    } finally {
-      await h.close()
-    }
-  }, 60_000)
-
-  it('notifies through ntfy what needs the person and goes unseen', async () => {
-    const notes: Array<{ topic: string, title: string, message: string, priority: number }> = []
-    const ntfy = await serve((req, body, res) => {
-      if (req.method !== 'POST' || req.url !== '/') { res.statusCode = 404; return res.end() }
-      notes.push(JSON.parse(body))
-      res.end('{}')
+  it('pushes to the phones what needs the person and goes unseen', async () => {
+    const pushes: Array<Array<{ to: string, title: string, body: string, data: { agent: string, host?: string } }>> = []
+    let gone: string | null = null
+    const expo = await serve((req, body, res) => {
+      if (req.method !== 'POST') { res.statusCode = 404; return res.end() }
+      const messages = JSON.parse(body) as Array<{ to: string }>
+      pushes.push(messages as never)
+      res.end(JSON.stringify({ data: messages.map((m) => m.to === gone ? { status: 'error', details: { error: 'DeviceNotRegistered' } } : { status: 'ok', id: 'x' }) }))
     })
-    const { host: h, root, storage } = await host({ notifyAfter: 300 })
+    const listed = new Set(['a'.repeat(64), 'b'.repeat(64)])
+    const { host: h, root, storage } = await host({ notifyAfter: 300, pushUrl: expo.url, device: 'd'.repeat(64), isDevice: (d) => listed.has(d) })
     try {
-      expect(await h.serve('pai/host/Notify', {})).toEqual({ url: null })
-      await expect(h.serve('pai/host/SetNotify', { url: `${ntfy.url}/a/b?x` })).rejects.toThrow(/nothing else/)
-      await expect(h.serve('pai/host/SetNotify', { url: 'http://127.0.0.1:1/topic' })).rejects.toThrow(/Couldn't send a test/)
-      // A new topic: long and random, tested once.
-      const made = await h.serve('pai/host/SetNotify', { server: ntfy.url }) as { url: string }
-      expect(made.url).toMatch(new RegExp(`^${ntfy.url}/pai-[A-Za-z0-9]{20,}$`))
-      const topic = made.url.split('/').pop()!
-      expect(notes).toEqual([expect.objectContaining({ topic, title: 'pai on desk' })])
-      expect(JSON.parse(await readFile(join(storage, 'host', 'notify.json'), 'utf-8'))).toEqual({ url: made.url })
+      const phone = 'a'.repeat(64)
+      await expect(h.serve('pai/host/SetPush', { token: 'not a token' }, phone)).rejects.toThrow(/Expo push token/)
+      await expect(h.serve('pai/host/SetPush', { token: 'ExponentPushToken[x]' })).rejects.toThrow(/Only a device/)
+      await h.serve('pai/host/SetPush', { token: 'ExponentPushToken[phone1]' }, phone)
+      await h.serve('pai/host/SetPush', { token: 'ExponentPushToken[phone2]' }, 'b'.repeat(64))
+      expect(JSON.parse(await readFile(join(storage, 'host', 'phones.json'), 'utf-8')).phones).toEqual({ [phone]: 'ExponentPushToken[phone1]', ['b'.repeat(64)]: 'ExponentPushToken[phone2]' })
 
       const a = await h.createAgent({ name: 'coder', cwd: root })
-      // A request for the person's yes nobody reads: a notification.
+      // A request for the person's yes nobody reads: pushed to every phone,
+      // naming the agent, the computer and the tool, and which chat to open.
       h.send(a.id, 'bash')
       let events = await until(h, 0, (e) => e.kind === 'approval')
-      await waitFor(() => notes.length === 2, 5000)
-      expect(notes[1]).toMatchObject({ topic, title: 'coder needs your yes', message: expect.stringContaining('Bash'), priority: 4 })
-      expect(JSON.stringify(notes[1])).not.toContain('rm -rf')
+      await waitFor(() => pushes.length === 1, 5000)
+      expect(pushes[0]!.map((m) => m.to)).toEqual(['ExponentPushToken[phone1]', 'ExponentPushToken[phone2]'])
+      expect(pushes[0]![0]).toMatchObject({ title: 'pai', body: 'coder on desk wants to use Bash', data: { agent: a.id, host: 'd'.repeat(64) } })
+      expect(JSON.stringify(pushes[0])).not.toContain('rm -rf')
       const ask = events.find((e) => e.kind === 'approval')!
       if (ask.kind !== 'approval') throw new Error()
+      // A phone that's gone is dropped.
+      gone = 'ExponentPushToken[phone2]'
       h.approve(ask.approvalId, true)
       events = await until(h, ask.seq, (e) => e.kind === 'done')
-      await waitFor(() => notes.length === 3, 5000)
-      expect(notes[2]).toMatchObject({ title: 'coder is done' })
+      await waitFor(() => pushes.length === 2, 5000)
+      expect(pushes[1]![0]).toMatchObject({ body: 'coder on desk is done' })
+      await waitFor(async () => Object.keys(JSON.parse(await readFile(join(storage, 'host', 'phones.json'), 'utf-8')).phones).length === 1, 5000)
 
-      // The phone reads on past an event in its chat: no notification.
+      // The phone reads on past an event in its chat: no push.
       h.send(a.id, 'hi')
       events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
       await h.events(events.at(-1)!.seq, 0, h.epoch, a.id)
@@ -476,17 +434,39 @@ describe('a host', () => {
       h.stop(a.id)
       events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
       await new Promise((resolve) => setTimeout(resolve, 800))
-      expect(notes).toHaveLength(3)
+      expect(pushes).toHaveLength(2)
 
-      // Off.
-      expect(await h.serve('pai/host/SetNotify', { url: null })).toEqual({ url: null })
+      // One phone joined again under a new key: still one push.
+      await h.serve('pai/host/SetPush', { token: 'ExponentPushToken[phone1]' }, 'c'.repeat(64))
+      listed.add('c'.repeat(64))
+      h.send(a.id, 'bash')
+      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'approval')
+      await waitFor(() => pushes.length === 3, 5000)
+      expect(pushes[2]!.map((m) => m.to)).toEqual(['ExponentPushToken[phone1]'])
+      const third = events.find((e) => e.kind === 'approval')!
+      if (third.kind !== 'approval') throw new Error()
+      h.approve(third.approvalId, true)
+      events = await until(h, third.seq, (e) => e.kind === 'done')
+      await waitFor(() => pushes.length === 4, 5000)
+
+      // A phone the identity no longer lists gets none, and is forgotten.
+      listed.delete('c'.repeat(64))
+      h.send(a.id, 'hi')
+      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
+      await new Promise((resolve) => setTimeout(resolve, 800))
+      expect(pushes).toHaveLength(4)
+      expect(JSON.parse(await readFile(join(storage, 'host', 'phones.json'), 'utf-8')).phones).toEqual({})
+
+      // A phone that turns them off.
+      await h.serve('pai/host/SetPush', { token: 'ExponentPushToken[phone1]' }, phone)
+      await h.serve('pai/host/SetPush', { token: null }, phone)
       h.send(a.id, 'hi')
       await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
       await new Promise((resolve) => setTimeout(resolve, 800))
-      expect(notes).toHaveLength(3)
+      expect(pushes).toHaveLength(4)
     } finally {
       await h.close()
-      await ntfy.close()
+      await expo.close()
     }
   }, 60_000)
 
@@ -507,35 +487,4 @@ describe('a host', () => {
       await one.close()
     }
   })
-
-  it('answers only this identity\'s other devices', async () => {
-    const storage = await tempdir('desk')
-    const keyPair = await loadKeyPair(storage)
-    const keys = await createIdentity({ storage, keyPair, name: 'me' })
-    const identity = new GroupIdentity({ storage, keys, groups: [] })
-    const root = await tempdir('work')
-    const h = new Host({ storage, roots: [root], name: 'desk' })
-    await h.open()
-    identity.addService(h)
-    try {
-      await agent('desk', { storage, identity })
-      const { code } = await identity.inviteDevice()
-      const phoneDir = await tempdir('phone')
-      const phoneKeys = await joinDevice({ storage: phoneDir, keyPair: await loadKeyPair(phoneDir), code, name: 'phone', bootstrap: bootstrap(), timeout: 20_000 })
-      const phone = new GroupIdentity({ storage: phoneDir, keys: phoneKeys, groups: [] })
-      await agent('phone', { storage: phoneDir, identity: phone })
-      await waitFor(() => phone.ownDevices().length === 1, 20_000)
-      const device = phone.ownDevices()[0]!
-      expect(device).toBe(identity.device)
-      expect(await phone.requestOwn(device, 'pai/host/Info', {})).toMatchObject({ name: 'desk', roots: [expect.any(String)] })
-      const made = await phone.requestOwn(device, 'pai/host/CreateAgent', { name: 'coder', cwd: root }) as { id: string }
-      expect(await phone.requestOwn(device, 'pai/host/Agents', {})).toMatchObject({ agents: [{ id: made.id, name: 'coder', busy: false }] })
-
-      // Anyone else (a device it doesn't list) is refused before the host sees it.
-      expect(identity.serves('pai/host/Agents')).toBe(true)
-      await expect(identity.serve('pai/host/Agents', {}, 'ab'.repeat(32))).rejects.toThrow(/Only another device of this identity/)
-    } finally {
-      await h.close()
-    }
-  }, 90_000)
 })

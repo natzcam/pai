@@ -1,7 +1,7 @@
 {
   "name": "pai-monorepo",
   "private": true,
-  "description": "Peer-to-peer agent orchestration across machines and owners, over A2A and Holepunch",
+  "description": "Your coding agents, from your phone: peer to peer, no servers in between",
   "packageManager": "pnpm@11.22.0",
   "engines": {
     "node": ">=22.13"

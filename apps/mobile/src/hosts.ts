@@ -1,4 +1,4 @@
-// Your computers that host agents (pai daemon --host), reached through
+// Your computers that host agents (pai daemon), reached through
 // pai's worklet as devices of your identity: their agents, and a live
 // chat with each (packages/pai/src/host/host.ts has the methods).
 import { useCallback, useEffect, useState } from 'react'
@@ -10,9 +10,7 @@ export interface HostInfo {
   name: string
   epoch: string
   roots: string[]
-  harnesses: Array<{ name: string, installed: boolean, chat: boolean }>
-  // Whether its agents can write workflows for your groups.
-  flows?: boolean
+  harnesses: Array<{ name: string, installed: boolean }>
 }
 
 export interface Host { device: string, name: string | null, info: HostInfo }
@@ -57,10 +55,8 @@ export interface LocalServer { name: string, url: string, up: boolean, models: s
 // The local model servers up on the host (and `url`'s), with their models.
 export const models = async (device: string, url?: string): Promise<LocalServer[]> => (await call<{ servers: LocalServer[] }>(device, 'Models', url ? { url } : {}, 20_000)).servers
 
-// Where the host's notifications go (an ntfy topic), if anywhere. Setting
-// one sends a test notification there first.
-export const notifyUrl = async (device: string): Promise<string | null> => (await call<{ url: string | null }>(device, 'Notify')).url
-export const setNotify = async (device: string, to: { url: string | null } | { server?: string }): Promise<string | null> => (await call<{ url: string | null }>(device, 'SetNotify', to, 30_000)).url
+// This phone's Expo push token, for the host's notifications (null: none).
+export const setPush = async (device: string, token: string | null): Promise<void> => { await call(device, 'SetPush', { token }) }
 
 // A host agent's chat: its history, then its events as they come (a long
 // poll on the host), while the screen is open.
@@ -116,8 +112,7 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
     send: useCallback(async (text: string) => { await call(device, 'Send', { agent, text }) }, [device, agent]),
     stop: useCallback(async () => { await call(device, 'Stop', { agent }) }, [device, agent]),
     approve: useCallback(async (id: string, allow: boolean, always?: boolean) => { await call(device, 'Approve', { approvalId: id, allow, always: always === true }) }, [device]),
-    newChat: useCallback(async () => { await call(device, 'NewChat', { agent }) }, [device, agent]),
-    write: useCallback(async (text: string, group: string) => { await call(device, 'Send', { agent, text, flow: { group } }) }, [device, agent])
+    newChat: useCallback(async () => { await call(device, 'NewChat', { agent }) }, [device, agent])
   }
   return { items, busy, error, actions }
 }

@@ -5,7 +5,7 @@
 //
 // Covered: SHA-256 hashes and HMACs, HKDF-SHA256, random bytes and UUIDs,
 // constant-time compare, and Ed25519 keys given as JWKs with sign/verify.
-// Not covered: ciphers (only mailboxes use them, and the phone runs none).
+// Not covered: ciphers (nothing on the phone uses them).
 
 import sodium from 'sodium-universal'
 

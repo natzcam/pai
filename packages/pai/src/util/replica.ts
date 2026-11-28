@@ -3,7 +3,33 @@ import Autobase from 'autobase'
 import FastForward from 'autobase/lib/fast-forward.js'
 import type Corestore from 'corestore'
 import Hyperbee from 'hyperbee'
-import type { ApplyNode, Host, View } from '../group/state.js'
+
+// What a base's rules see: the view (a Hyperbee: string keys, JSON values),
+// what Autobase lets them do with writers, and the nodes to fold in.
+export interface View {
+  get (key: string): Promise<{ value: any } | null>
+  put (key: string, value: unknown): Promise<void>
+  del (key: string): Promise<void>
+  createReadStream (range: { gt: string, lt: string }): AsyncIterable<{ key: string, value: any }>
+}
+
+export interface Host {
+  addWriter (key: Uint8Array, opts: { indexer: boolean }): Promise<void>
+  removeWriter (key: Uint8Array): Promise<void>
+  removeable (key: Uint8Array): boolean
+  // Stops applying here (Autobase's escape hatch).
+  interrupt? (reason: string): void
+}
+
+export interface ApplyNode {
+  value: unknown
+  from: { key: Uint8Array }
+}
+
+// A 32-byte key, as hex.
+export function isId (v: unknown): v is string {
+  return typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
+}
 
 // How often a replica checks that its signed state keeps up with what the
 // indexers signed, how long it may lag without moving before it counts as
@@ -36,7 +62,7 @@ export interface ReplicaOptions {
 }
 
 // One replica of an Autobase whose view is a Hyperbee (string keys, JSON
-// values): the lifecycle the group and identity bases share. Subclasses
+// values): the identity's devices base (devices/base.ts). Subclasses
 // read their state out of the view in `read`, which runs one at a time
 // after each update; 'change' is emitted (outside the refresh, so a
 // throwing listener can't fail an append) when it reports a change.

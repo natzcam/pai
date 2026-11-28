@@ -1,24 +1,20 @@
-// An identity's shared state: the devices allowed to act as it, its card,
-// and who signs its history. Like the group's state (src/group/state.ts),
-// `apply` is a pure function of the ops and the view.
+// An identity's shared state: the devices allowed to act as it, and who
+// signs its history. `apply` is a pure function of the ops and the view.
 //
 // Any one device can change the identity: there are no proposals here.
-// The identity's own devices sign it (they're its Autobase indexers), so it
-// belongs to no group and serves all of them. A device joins as a writer;
+// The identity's own devices sign it (they're its Autobase indexers). A
+// device joins as a writer;
 // once it has written (`device.hello`, appended when it first can) it
 // signs too, since Autobase stalls on indexers that never write. Device
 // checks use the latest view, so nothing waits for signing.
 
-import type { ApplyNode, Host, View } from '../group/state.js'
-import { isId } from '../group/state.js'
-import type { AgentCard } from '../a2a/types.js'
-import { hex } from '../util/replica.js'
+import { hex, isId } from '../util/replica.js'
+import type { ApplyNode, Host, View } from '../util/replica.js'
 
 export type DeviceOp =
   | { type: 'init', device: string, name?: string }
   | { type: 'device.add', device: string, writer: string, name?: string }
   | { type: 'device.remove', device: string }
-  | { type: 'card.set', card: AgentCard }
   | { type: 'device.hello' }
 
 export type Op = DeviceOp & { at: number }
@@ -36,7 +32,6 @@ export interface DeviceRecord {
 export interface Devices {
   devices: DeviceRecord[]
   removed: string[]
-  card: AgentCard | null
   // The writers that sign (the base's indexers): the creator's, and each
   // device's once it has said hello. A removed device's stays only while
   // Autobase can't remove it (the last one that signs).
@@ -104,10 +99,7 @@ async function applyOp (op: Op, writer: string, view: View, host: Host, bootstra
       }
       // A signer goes once another device signs (see retireSigners).
       await retireSigners(view, host)
-      return
     }
-    case 'card.set':
-      await view.put('card', op.card)
   }
 }
 
@@ -147,7 +139,6 @@ export async function readDevices (view: View): Promise<Devices> {
   return {
     devices,
     removed,
-    card: (await view.get('card'))?.value ?? null,
     signers: await keys(view, 'signer/'),
     deviceWriters: await keys(view, 'writer/')
   }
@@ -171,8 +162,6 @@ export function parseOp (value: unknown): Op | null {
       return isId(v.device) && isId(v.writer) && name ? v as Op : null
     case 'device.remove':
       return isId(v.device) ? v as Op : null
-    case 'card.set':
-      return typeof v.card === 'object' && v.card !== null && typeof v.card.name === 'string' ? v as Op : null
     case 'device.hello':
       return v as Op
     default:

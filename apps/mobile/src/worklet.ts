@@ -7,7 +7,7 @@ import { Paths } from 'expo-file-system'
 import { Worklet } from 'react-native-bare-kit'
 import bundleBase64 from '../worklet/app.bundle'
 import { forgetSecrets, loadSecrets, saveSecrets } from './secrets'
-import type { FlowSummary, FlowView, Inbox, Job, Member, PhoneSecrets, Status } from './types'
+import type { PhoneSecrets, Status } from './types'
 
 type Pending = { resolve: (v: unknown) => void, reject: (e: Error) => void }
 
@@ -66,24 +66,16 @@ class Pai {
 
   // Leaves the identity (another of its devices has to be running), or
   // just wipes this phone; either way its keys are forgotten.
-  leave = async (): Promise<Status> => { const s = await this.call<Status>('leave', {}, 90_000); await forgetSecrets(); return s }
+  // Before leaving, each computer forgets this phone's push token (they
+  // also stop pushing to a device the identity no longer lists).
+  leave = async (): Promise<Status> => {
+    const found = await this.call<Array<{ device: string }>>('hosts', {}, 30_000).catch(() => [])
+    await Promise.all(found.map(async (h) => { await this.call('host', { device: h.device, method: 'SetPush', params: { token: null } }).catch(() => {}) }))
+    const s = await this.call<Status>('leave', {}, 90_000)
+    await forgetSecrets()
+    return s
+  }
   wipe = async (): Promise<Status> => { const s = await this.call<Status>('wipe'); await forgetSecrets(); return s }
-  inbox = async (): Promise<Inbox> => await this.call('inbox')
-  jobs = async (): Promise<Job[]> => await this.call('jobs')
-  members = async (): Promise<Member[]> => await this.call('members')
-  take = async (id: string): Promise<{ job: Job, mine: boolean, input?: string }> => await this.call('take', { id })
-  finish = async (id: string, state: 'done' | 'failed', text: string | null): Promise<Job | null> => await this.call('finish', { id, state, text })
-  release = async (id: string): Promise<Job | null> => await this.call('release', { id })
-  answer = async (id: string, text: string): Promise<Job> => await this.call('answer', { id, text })
-  cancel = async (id: string): Promise<Job> => await this.call('cancel', { id })
-  approve = async (pid: string): Promise<void> => { await this.call('approve', { pid }) }
-  flows = async (): Promise<FlowSummary[]> => await this.call('flows')
-  flow = async (id: string): Promise<FlowView | null> => await this.call('flow', { id })
-  rerun = async (from: string, input: string): Promise<FlowView> => await this.call('rerun', { from, input })
-  cancelFlow = async (id: string): Promise<void> => { await this.call('cancelFlow', { id }) }
-  // `key`: the same start again is the same run.
-  startFlow = async (spec: unknown, input: string, group: string, key: string): Promise<FlowView> => await this.call('startFlow', { spec, input, group, key })
-  post = async (text: string, to: string | null, group: string | null): Promise<Job> => await this.call('post', { spec: { text }, ...(to ? { to } : {}), ...(group ? { group } : {}) })
 
   // A call pai never answers (a request it couldn't read) fails after
   // `timeout`; a join waits on the network, so it gets longer.
@@ -110,16 +102,9 @@ class Pai {
       const line = this.#buffered.slice(0, nl)
       this.#buffered = this.#buffered.slice(nl + 1)
       if (line.trim() === '') continue
-      const msg = JSON.parse(line) as { id?: number, result?: unknown, error?: string, event?: string, status?: Status, secrets?: PhoneSecrets }
+      const msg = JSON.parse(line) as { id?: number, result?: unknown, error?: string, event?: string, status?: Status }
       if (msg.event === 'change' && msg.status) {
         for (const l of this.#listeners) l(msg.status)
-        continue
-      }
-      // A group learned from another device: its keys are kept with the
-      // rest (else the phone would lose it on its next start, and learn it
-      // again).
-      if (msg.event === 'secrets' && msg.secrets) {
-        saveSecrets(msg.secrets).catch(() => {})
         continue
       }
       const p = msg.id === undefined ? undefined : this.#pending.get(msg.id)

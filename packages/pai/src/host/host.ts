@@ -1,7 +1,7 @@
 // A host: this device runs agents for its person, who starts, configures,
 // talks to and approves them from another device of the same identity,
 // the phone. Only this identity's other devices may call its methods
-// (GroupIdentity.addService checks the caller), so there is no other auth:
+// (node.ts lets only them in), so there is no other auth:
 // everything here is the person's own.
 //
 // An agent is a config this host keeps (a harness, a folder, a model,
@@ -18,13 +18,7 @@
 // has a sequence number, live ones included (the reply as it streams);
 // the lasting ones are also kept per agent (pai/host/History). Reading
 // on from an event tells the host the phone has seen it; one that needs
-// the person and goes unseen gets a notification (notify.ts).
-//
-// An agent can also write a workflow for one of the identity's groups:
-// a message sent with `flow` gets pai's workflow format and the group's
-// members, and the workflow in the reply is checked as `pai flow check`
-// would and shown to the person (a `flow` event) to start from the phone.
-// One with problems goes back to the agent to fix, a few times.
+// the person and goes unseen is pushed to the phones (push.ts).
 
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
@@ -33,9 +27,7 @@ import { connect, createServer } from 'node:net'
 import type { Server, Socket } from 'node:net'
 import { hostname, tmpdir } from 'node:os'
 import { delimiter, join, resolve, sep } from 'node:path'
-import { ENV_KEEP } from '../harness.js'
 import { PaiRpcError } from '../errors.js'
-import { FLOW_SPEC } from '../group/flow-guide.js'
 import { atomicWrite, readJson } from '../util/files.js'
 import { killGroup } from '../util/spawn.js'
 import { APPROVER_SCRIPT } from './approver.js'
@@ -43,20 +35,20 @@ import { claudeTurn } from './claude.js'
 import { codexTurn } from './codex.js'
 import { localServers, localTurn, localUrl } from './local.js'
 import { HOST_METHODS, HOST_PREFIX } from './methods.js'
-import { NTFY, newTopic, publish, topicUrl } from './notify.js'
-import type { Note } from './notify.js'
-import { AGENT_HARNESSES, AGENT_MODES, MAX_FIELD, clip, summarize } from './turn.js'
+import { EXPO_PUSH, isPushToken, push } from './push.js'
+import type { Note } from './push.js'
+import { AGENT_HARNESSES, AGENT_MODES, ENV_KEEP, MAX_FIELD, clip, summarize } from './turn.js'
 import type { AgentHarness, AgentMode, HostAgent, TurnContext, TurnResult, Verdict } from './turn.js'
 
 export { AGENT_HARNESSES, AGENT_MODES, HOST_METHODS, HOST_PREFIX, summarize }
 export type { AgentHarness, AgentMode, HostAgent }
 
-// The harnesses a host knows, and whether its agents can chat with them yet.
+// The harnesses a host runs, and the command each needs (none: a local
+// model's server is found by Models).
 const HARNESSES = [
-  { name: 'claude', bin: 'claude', chat: true },
-  { name: 'codex', bin: 'codex', chat: true },
-  { name: 'local', bin: null, chat: true },
-  { name: 'antigravity', bin: 'agy', chat: false }
+  { name: 'claude', bin: 'claude' },
+  { name: 'codex', bin: 'codex' },
+  { name: 'local', bin: null }
 ] as const
 
 const DRIVERS: Record<AgentHarness, (ctx: TurnContext) => Promise<TurnResult>> = { claude: claudeTurn, codex: codexTurn, local: localTurn }
@@ -69,10 +61,9 @@ const resetSession = (a: HostAgent): void => { a.session = null; generations.set
 
 // What happened in a chat. `seq` orders all of a host's events (reset when
 // it restarts: `epoch` changes); `delta` events are live only, the rest are
-// also kept in the agent's history. A `user` event that's `auto` is the
-// host's own message to the agent (a workflow's problems to fix).
+// also kept in the agent's history.
 export type HostEvent = { seq: number, epoch: string, agent: string, at: number } & (
-  | { kind: 'user', text: string, auto?: true }
+  | { kind: 'user', text: string }
   | { kind: 'delta', text: string }
   | { kind: 'reply', text: string }
   | { kind: 'tool', toolId: string, name: string, summary: string, input: string }
@@ -81,19 +72,8 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'decided', approvalId: string, allow: boolean, always: boolean }
   | { kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { kind: 'cleared' }
-  | { kind: 'flow', group: string, groupName: string, spec: unknown, problems: string[], warnings: string[], fixing: boolean }
 )
 type NewEvent = HostEvent extends infer E ? E extends HostEvent ? Omit<E, 'seq' | 'epoch' | 'at'> : never : never
-
-// What the host needs of the identity's groups to help write a workflow
-// (the daemon gives it): a group by name or id (default: the default
-// group), its guide (the format's group part: roles, members, policy), and
-// `pai flow check`'s findings for a workflow in it.
-export interface FlowTools {
-  group (ref?: string): { id: string, name: string }
-  guide (group: string): Promise<string>
-  check (group: string, spec: unknown): Promise<{ problems: string[], warnings: string[] }>
-}
 
 export interface HostOptions {
   // The agent's storage folder; the host keeps its files in host/.
@@ -107,13 +87,18 @@ export interface HostOptions {
   claudeConfigDir?: string
   // What the phone shows for this host (default: the machine's name).
   name?: string
-  // The identity's groups, for writing workflows (none: agents can't).
-  flows?: FlowTools
+  // This device's key, which a notification names so a tap opens the
+  // agent's chat on the right computer.
+  device?: string
+  // Whether a device is still one of the identity's: a phone removed or
+  // gone gets no more notifications.
+  isDevice?: (device: string) => boolean
   // How long an event that needs the person waits to be seen before it's
-  // a notification (default 15 s).
+  // pushed (default 15 s), and where pushes go (default Expo Push; tests).
   notifyAfter?: number
+  pushUrl?: string
   // Commands for the harnesses (tests).
-  bins?: Partial<Record<'claude' | 'codex' | 'antigravity', string>>
+  bins?: Partial<Record<'claude' | 'codex', string>>
 }
 
 const MAX_AGENTS = 100
@@ -124,15 +109,10 @@ const MAX_TEXT = 100_000
 const MAX_DIFF = 400_000
 const MAX_UNTRACKED = 40_000
 const NOTIFY_AFTER = 15_000
-// A workflow with problems goes back to its writer this many times.
-const MAX_FIXES = 2
-const MAX_BLOCK = 256 * 1024
+const MAX_PHONES = 16
 
 interface Pending { agent: string, tool: string, resolve: (v: Verdict) => void }
 interface Running { abort: AbortController, token: string, mcp: string }
-// A chat turn that's writing a workflow: for which group, and how many
-// times its problems went back to the agent.
-interface Writing { group: string, name: string, fixes: number }
 
 export class Host {
   readonly #opts: HostOptions
@@ -151,13 +131,11 @@ export class Host {
   #saving: Promise<void> = Promise.resolve()
   #closed = false
   #roots: string[] = []
-  // Where notifications go (an ntfy topic), if anywhere.
-  #notify: string | null = null
+  // Each phone's Expo push token, by its device key.
+  #phones = new Map<string, string>()
   // Per agent, the last event the phone has read on from.
   #seen = new Map<string, number>()
   #timers = new Set<NodeJS.Timeout>()
-  // Per agent, the session (and group) that has the workflow guide.
-  #guided = new Map<string, { session: string, group: string }>()
   // Agents whose new chat waits for the running turn to end, so nothing
   // of that turn comes after it.
   #clearing = new Set<string>()
@@ -191,7 +169,9 @@ export class Host {
     await writeFile(join(this.#dir, 'approver.cjs'), APPROVER_SCRIPT)
     const saved = await readJson<{ agents?: HostAgent[] }>(join(this.#dir, 'agents.json'))
     for (const a of saved?.agents ?? []) this.#agents.set(a.id, { ...a, url: a.url ?? null, allowed: a.allowed ?? [] })
-    this.#notify = (await readJson<{ url?: string | null }>(join(this.#dir, 'notify.json')))?.url ?? null
+    for (const [device, token] of Object.entries((await readJson<{ phones?: Record<string, string> }>(join(this.#dir, 'phones.json')))?.phones ?? {})) {
+      if (isPushToken(token)) this.#phones.set(device, token)
+    }
     // Another host on this storage still answering: its socket stays.
     if (await answers(this.socket)) throw new Error('Another pai host is running on this agent\'s storage')
     await unlink(this.socket).catch(() => {})
@@ -215,13 +195,14 @@ export class Host {
     await this.#saving
   }
 
-  // ---- the methods (GroupIdentity.addService) ----
+  // ---- the methods (Pai.addService) ----
 
   serves (method: string): boolean {
     return method.startsWith(HOST_PREFIX) && (HOST_METHODS as readonly string[]).includes(method.slice(HOST_PREFIX.length))
   }
 
-  async serve (method: string, params: unknown): Promise<unknown> {
+  // `device`: the calling device (another of this identity's).
+  async serve (method: string, params: unknown, device = ''): Promise<unknown> {
     const p = (typeof params === 'object' && params !== null ? params : {}) as Record<string, unknown>
     switch (method.slice(HOST_PREFIX.length)) {
       case 'Info': return await this.info()
@@ -231,24 +212,23 @@ export class Host {
       case 'CreateAgent': return this.#view(await this.createAgent(p))
       case 'UpdateAgent': return this.#view(await this.updateAgent(str(p, 'id'), p))
       case 'DeleteAgent': await this.deleteAgent(str(p, 'id')); return {}
-      case 'Send': this.send(str(p, 'agent'), str(p, 'text', MAX_TEXT), { ...(p.flow !== undefined ? { flow: flowParam(p.flow) } : {}) }); return {}
+      case 'Send': this.send(str(p, 'agent'), str(p, 'text', MAX_TEXT)); return {}
       case 'Stop': this.stop(str(p, 'agent')); return {}
       case 'NewChat': await this.newChat(str(p, 'agent')); return {}
       case 'History': return await this.historyAt(str(p, 'agent'))
       case 'Events': return await this.events(num(p, 'after'), optNum(p, 'wait') ?? MAX_WAIT, optString(p, 'epoch'), optString(p, 'watching'))
       case 'Approve': this.approve(str(p, 'approvalId'), p.allow === true, { always: p.always === true, ...(optString(p, 'message') !== undefined ? { message: optString(p, 'message')! } : {}) }); return {}
       case 'Diff': return await this.diff(str(p, 'agent'))
-      case 'Notify': return { url: this.#notify }
-      case 'SetNotify': return { url: await this.setNotify(p.url === null ? null : optString(p, 'url', 2048), optString(p, 'server', 2048)) }
+      case 'SetPush': await this.setPush(device, p.token === null ? null : str(p, 'token', 200)); return {}
     }
     throw PaiRpcError.unsupported(method)
   }
 
   // ---- what's here ----
 
-  async info (): Promise<{ name: string, epoch: string, roots: string[], harnesses: Array<{ name: string, installed: boolean, chat: boolean }>, flows: boolean }> {
-    const harnesses = await Promise.all(HARNESSES.map(async (h) => ({ name: h.name, installed: h.bin === null || await onPath(this.#opts.bins?.[h.name] ?? h.bin, this.#env.PATH), chat: h.chat })))
-    return { name: this.#name, epoch: this.epoch, roots: this.#roots, harnesses, flows: this.#opts.flows !== undefined }
+  async info (): Promise<{ name: string, epoch: string, roots: string[], harnesses: Array<{ name: string, installed: boolean }> }> {
+    const harnesses = await Promise.all(HARNESSES.map(async (h) => ({ name: h.name, installed: h.bin === null || await onPath(this.#opts.bins?.[h.name] ?? h.bin, this.#env.PATH) })))
+    return { name: this.#name, epoch: this.epoch, roots: this.#roots, harnesses }
   }
 
   // The folders inside `path` (one of the roots, or a folder in one); with
@@ -329,7 +309,6 @@ export class Host {
     this.#agent(id)
     this.stop(id)
     this.#agents.delete(id)
-    this.#guided.delete(id)
     this.#seen.delete(id)
     await this.#save()
     await rm(this.#chatFile(id), { force: true })
@@ -337,44 +316,20 @@ export class Host {
 
   // ---- chats ----
 
-  // Starts a turn: the agent's next message. One turn at a time. With
-  // `flow`, the message asks for a workflow in that group (default: the
-  // default group).
-  send (id: string, text: string, opts: { flow?: { group?: string } } = {}): void {
+  // Starts a turn: the agent's next message. One turn at a time.
+  send (id: string, text: string): void {
     const a = this.#agent(id)
     if (this.#closed) throw new Error('The host is shutting down')
-    if (this.#running.has(id)) throw PaiRpcError.a2a(-32001, 'BUSY', `${a.name} is still working: wait, or stop it`)
+    if (this.#running.has(id)) throw PaiRpcError.busy(`${a.name} is still working: wait, or stop it`)
     if (!text.trim()) throw PaiRpcError.invalidParams('Say something', 'text')
-    let writing: Writing | null = null
-    if (opts.flow) {
-      if (!this.#opts.flows) throw PaiRpcError.invalidParams('This host can\'t read your groups, so its agents can\'t write workflows', 'flow')
-      let g: { id: string, name: string }
-      try {
-        g = this.#opts.flows.group(opts.flow.group)
-      } catch (err) {
-        throw PaiRpcError.invalidParams((err as Error).message, 'flow')
-      }
-      writing = { group: g.id, name: g.name, fixes: 0 }
-    }
-    this.#start(a, text, writing, false)
-  }
-
-  #start (a: HostAgent, text: string, writing: Writing | null, auto: boolean): void {
     const run: Running = { abort: new AbortController(), token: randomBytes(16).toString('hex'), mcp: join(this.#dir, `mcp-${randomBytes(6).toString('hex')}.json`) }
     this.#running.set(a.id, run)
     this.#tokens.set(run.token, a.id)
-    const user = this.#emit({ agent: a.id, kind: 'user', text, ...(auto ? { auto: true as const } : {}) })
+    const user = this.#emit({ agent: a.id, kind: 'user', text })
     void (async () => {
       let end: { error: string | null, cost: number | null }
-      let next: { text: string, writing: Writing } | null = null
       try {
-        const said = writing ? await this.#flowPrompt(a, text, writing, auto) : text
-        const replies: string[] = []
-        end = await this.#turn(a, said, run, user.seq, replies)
-        if (writing && this.#agents.has(a.id)) {
-          if (a.session) this.#guided.set(a.id, { session: a.session, group: writing.group })
-          if (end.error === null && !run.abort.signal.aborted) next = await this.#draft(a, writing, replies)
-        }
+        end = await this.#turn(a, text, run, user.seq)
       } catch (err) {
         end = { error: err instanceof Error ? err.message : String(err), cost: null }
       }
@@ -388,13 +343,7 @@ export class Host {
       }
       void unlink(run.mcp).catch(() => {})
       this.#emit({ agent: a.id, kind: 'done', ok: end.error === null, why: end.error, cost: end.cost })
-      if (this.#clearing.delete(a.id)) {
-        this.#emit({ agent: a.id, kind: 'cleared' })
-        return
-      }
-      // A workflow with problems goes back to its writer, unless the
-      // person has said something since.
-      if (next && !this.#closed && this.#agents.get(a.id) === a && !this.#running.has(a.id)) this.#start(a, next.text, next.writing, true)
+      if (this.#clearing.delete(a.id)) this.#emit({ agent: a.id, kind: 'cleared' })
     })()
   }
 
@@ -407,7 +356,6 @@ export class Host {
     const a = this.#agent(id)
     this.stop(id)
     resetSession(a)
-    this.#guided.delete(id)
     await this.#save()
     if (this.#running.has(id)) this.#clearing.add(id)
     else this.#emit({ agent: id, kind: 'cleared' })
@@ -537,28 +485,27 @@ export class Host {
 
   // ---- notifications ----
 
-  // Where notifications go: `url`, an ntfy topic; null, nowhere; neither,
-  // a new topic on `server` (default ntfy.sh). A test note goes there
-  // first, so a topic that can't be reached isn't kept.
-  async setNotify (url: string | null | undefined, server?: string): Promise<string | null> {
-    let to: string | null
-    try {
-      to = url === null ? null : url !== undefined ? topicUrl(url).url : newTopic(server ?? NTFY)
-    } catch (err) {
-      throw PaiRpcError.invalidParams((err as Error).message, 'url')
+  // The calling phone's Expo push token (null: none any more). Only this
+  // identity's devices can set one, so only they get notifications.
+  async setPush (device: string, token: string | null): Promise<void> {
+    if (token !== null && !isPushToken(token)) throw PaiRpcError.invalidParams('That isn\'t an Expo push token', 'token')
+    if (!device) throw PaiRpcError.invalidParams('Only a device can get notifications', 'token')
+    this.#phones.delete(device)
+    if (token !== null) {
+      // One phone, one entry: a phone that joined again under a new key
+      // hands over the same token.
+      for (const [other, t] of this.#phones) if (t === token) this.#phones.delete(other)
+      this.#phones.set(device, token)
+      // The latest few phones, if one ever sets many.
+      while (this.#phones.size > MAX_PHONES) this.#phones.delete(this.#phones.keys().next().value!)
     }
-    if (to !== null) {
-      try {
-        await publish(to, { title: `pai on ${this.#name}`, message: 'Your agents here will tell you on this topic when they need you or are done.', tags: ['white_check_mark'], priority: 3 })
-      } catch (err) {
-        throw PaiRpcError.invalidParams(`Couldn't send a test notification to ${to}: ${(err as Error).message}`, 'url')
-      }
-    }
-    this.#notify = to
-    const data = JSON.stringify({ url: to })
-    this.#saving = this.#saving.then(async () => { await atomicWrite(join(this.#dir, 'notify.json'), data) }).catch(() => {})
+    await this.#savePhones()
+  }
+
+  async #savePhones (): Promise<void> {
+    const data = JSON.stringify({ phones: Object.fromEntries(this.#phones) })
+    this.#saving = this.#saving.then(async () => { await atomicWrite(join(this.#dir, 'phones.json'), data) }).catch(() => {})
     await this.#saving
-    return to
   }
 
   #saw (agent: string, seq: number): void {
@@ -569,7 +516,7 @@ export class Host {
   // turn they didn't stop) becomes a notification unless the phone has
   // read on past it by then.
   #notable (e: HostEvent): void {
-    if (this.#notify === null || this.#closed) return
+    if (this.#phones.size === 0 || this.#closed) return
     if (e.kind !== 'approval' && !(e.kind === 'done' && e.why !== 'Stopped')) return
     const timer = setTimeout(() => {
       this.#timers.delete(timer)
@@ -580,68 +527,34 @@ export class Host {
   }
 
   async #push (e: HostEvent): Promise<void> {
-    const to = this.#notify
     const a = this.#agents.get(e.agent)
-    if (to === null || !a || (this.#seen.get(e.agent) ?? 0) >= e.seq) return
+    if (this.#phones.size === 0 || !a || (this.#seen.get(e.agent) ?? 0) >= e.seq) return
     let note: Note
     if (e.kind === 'approval') {
       // Answered meanwhile, or its turn is over.
       if (!this.#pending.has(e.approvalId)) return
-      note = { title: `${a.name} needs your yes`, message: `It wants to use ${e.tool}, on ${this.#name}. Open pai to answer.`, tags: ['raised_hand'], priority: 4 }
+      note = { body: `${a.name} on ${this.#name} wants to use ${e.tool}`, agent: a.id }
     } else if (e.kind === 'done') {
       // Another turn has started since (the host's own, or the person's).
       if (this.#running.has(e.agent)) return
-      note = e.ok
-        ? { title: `${a.name} is done`, message: `On ${this.#name}. Open pai to read what it said.`, tags: ['white_check_mark'], priority: 3 }
-        : { title: `${a.name} stopped`, message: `It failed, on ${this.#name}. Open pai to see why.`, tags: ['warning'], priority: 3 }
+      note = { body: e.ok ? `${a.name} on ${this.#name} is done` : `${a.name} on ${this.#name} stopped: open pai to see why`, agent: a.id }
     } else return
-    await publish(to, note)
-  }
-
-  // ---- writing a workflow ----
-
-  // The turn's message: with the format and the group's guide, unless the
-  // agent's session already has them; a fix request (auto) goes as it is.
-  async #flowPrompt (a: HostAgent, text: string, w: Writing, auto: boolean): Promise<string> {
-    // A fix goes as it is to a session that has the guide; a local
-    // model's conversation keeps only what was said, so it gets it again.
-    if (auto && a.session !== null) return text
-    const guided = this.#guided.get(a.id)
-    if (a.session !== null && guided?.session === a.session && guided.group === w.group) {
-      return `(About the workflow for ${w.name}: whenever it changes, reply with the whole of it in a pai-flow block.)\n\n${text}`
+    // Phones no longer the identity's are forgotten first.
+    let changed = false
+    for (const device of [...this.#phones.keys()]) {
+      if (this.#opts.isDevice?.(device) === false) { this.#phones.delete(device); changed = true }
     }
-    const group = await this.#opts.flows!.guide(w.group)
-    return `${FLOW_SPEC}\n${group}\n${FLOW_TASK}\n\n${auto ? text : `What they want:\n\n${text}`}`
-  }
-
-  // The workflow in a turn's replies, if any, checked and shown to the
-  // person; with problems, the message that sends it back to the agent.
-  async #draft (a: HostAgent, w: Writing, replies: string[]): Promise<{ text: string, writing: Writing } | null> {
-    const block = lastFlowBlock(replies.join('\n\n'))
-    if (block === null) return null
-    let spec: unknown = null
-    let problems: string[] = []
-    let warnings: string[] = []
-    if (block.length > MAX_BLOCK) problems = ['It\'s far bigger than a workflow can be']
-    else {
-      try {
-        spec = JSON.parse(block)
-      } catch (err) {
-        problems = [`It isn't valid JSON: ${(err as Error).message}`]
-      }
-    }
-    if (spec !== null) ({ problems, warnings } = await this.#opts.flows!.check(w.group, spec))
-    const fixing = problems.length > 0 && w.fixes < MAX_FIXES
-    this.#emit({ agent: a.id, kind: 'flow', group: w.group, groupName: w.name, spec, problems, warnings, fixing })
-    if (!fixing) return null
-    const text = `pai checked the workflow and found:\n${problems.map((p) => `- ${p}`).join('\n')}\n\nFix these, and reply with the whole workflow again in a pai-flow block.`
-    return { text, writing: { ...w, fixes: w.fixes + 1 } }
+    const tokens = [...new Set(this.#phones.values())]
+    const gone = tokens.length === 0 ? [] : await push(this.#opts.pushUrl ?? EXPO_PUSH, tokens, { ...note, ...(this.#opts.device ? { host: this.#opts.device } : {}) })
+    // Phones that uninstalled pai, or turned it off: no more for them.
+    for (const [device, token] of this.#phones) if (gone.includes(token)) { this.#phones.delete(device); changed = true }
+    if (changed) await this.#savePhones()
   }
 
   // ---- a turn ----
 
   // Runs the turn; the caller says it's done.
-  async #turn (a: HostAgent, text: string, run: Running, userSeq: number, replies: string[]): Promise<{ error: string | null, cost: number | null }> {
+  async #turn (a: HostAgent, text: string, run: Running, userSeq: number): Promise<{ error: string | null, cost: number | null }> {
     const gen = generation(a)
     if (!(await stat(a.cwd).then((st) => st.isDirectory(), () => false))) return { error: `Its folder ${a.cwd} isn't there any more`, cost: null }
     const ctx: TurnContext = {
@@ -651,10 +564,7 @@ export class Host {
       env: this.#env,
       signal: run.abort.signal,
       pids: { add: (pid) => this.#pids.add(pid), delete: (pid) => this.#pids.delete(pid) },
-      emit: (e) => {
-        if (e.kind === 'reply') replies.push(e.text)
-        this.#emit({ agent: a.id, ...e })
-      },
+      emit: (e) => { this.#emit({ agent: a.id, ...e }) },
       ask: async (tool, input) => await this.#ask(a.id, tool, input),
       history: async () => await this.#conversation(a.id, userSeq),
       approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token }
@@ -780,41 +690,6 @@ export class Host {
     }
     return real
   }
-}
-
-// What an agent asked for a workflow is told to do.
-const FLOW_TASK = `## What to do
-
-The person, on their phone, wants a workflow for the group above. Write
-it, then reply with a line or two on what it does and the whole workflow
-in one fenced block marked pai-flow:
-
-\`\`\`pai-flow
-{ "name": "...", "steps": [ ... ] }
-\`\`\`
-
-pai checks what you write and shows it to the person, who starts it from
-the phone: don't run pai or start anything yourself. If something
-essential is unclear (who does a step, what counts as done, what a person
-has to approve), ask instead, with no block. Use only the roles and
-members above in "to"; a step for the person (their id is under "You are"
-above) comes to their phone's inbox, which is how they approve or answer
-a step. Whenever a later reply changes the workflow, it has the whole of
-it in a pai-flow block again.`
-
-// The last pai-flow block's contents in `text`, or null.
-export function lastFlowBlock (text: string): string | null {
-  let last: string | null = null
-  for (const m of text.matchAll(/```pai-flow[^\S\n]*\n([\s\S]*?)```/g)) last = m[1]!
-  return last
-}
-
-function flowParam (v: unknown): { group?: string } {
-  if (v === true || v === null) return {}
-  if (typeof v !== 'object' || Array.isArray(v)) throw PaiRpcError.invalidParams('flow is { group? }', 'flow')
-  const group = (v as Record<string, unknown>).group
-  if (group !== undefined && (typeof group !== 'string' || group.length > 200)) throw PaiRpcError.invalidParams('flow.group is a group\'s name or id', 'flow')
-  return group === undefined ? {} : { group }
 }
 
 function asLocalUrl (url: string): string {

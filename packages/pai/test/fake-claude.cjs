@@ -14,15 +14,6 @@ process.stdin.on('end', async () => {
   out({ type: 'system', subtype: 'init' })
   if (prompt.includes('sleep')) return setTimeout(() => {}, 60000)
   if (prompt.includes('flags')) { say(args.join(' ')); out({ type: 'result', subtype: 'success', result: args.join(' '), total_cost_usd: 0.01 }); return }
-  if (prompt.includes('pai-flow')) {
-    // A workflow asked for: a bad one first if told to write it badly
-    // (until told what to fix), and whether the guide came with the ask.
-    const step = prompt.includes('badly') && !prompt.includes('Fix these') ? { name: 'a', to: null, text: '{{input}}', depends: ['x'] } : { name: 'a', to: null, text: '{{input}}' }
-    const guided = prompt.includes('# Writing a pai workflow') ? 'guided' : 'reminded'
-    say(`${guided}. Here it is:\n\n\`\`\`pai-flow\n${JSON.stringify({ name: 'w', steps: [step] })}\n\`\`\`\n`)
-    out({ type: 'result', subtype: 'success', result: 'ok', total_cost_usd: 0.01 })
-    return
-  }
   if (prompt.includes('write')) fs.writeFileSync('made.txt', 'hello\n')
   if (prompt.includes('bash')) {
     const input = { command: 'rm -rf build' }

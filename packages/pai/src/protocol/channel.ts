@@ -2,19 +2,17 @@ import Protomux from 'protomux'
 import c from 'compact-encoding'
 import type { JsonRpcMessage } from './jsonrpc.js'
 
-export const PROTOCOL = 'a2a/v1'
+export const PROTOCOL = 'pai/v1'
 
-// The pai protocol version this build speaks (BINDING.md, Section 2.2):
-// what goes over a connection and how it's checked. Two agents speak only
-// on the same version. (A group's rules have their own version, in the
-// group's log: see RULES in src/group/state.ts.)
+// The pai protocol version this build speaks: what goes over a connection
+// and how it's checked. Two devices speak only on the same version.
 export const PAI_VERSION = 1
 
-// Sent once in each direction when the a2a/v1 channel opens.
+// Sent once in each direction when the pai/v1 channel opens.
 export interface ChannelHandshake {
   // The sender's pai protocol version.
   version: number
-  // Identity proof (see Identity.proof).
+  // The identity proof (see node.ts).
   proof: Uint8Array
 }
 
@@ -46,15 +44,15 @@ export interface ChannelHandlers {
   onclose (): void
 }
 
-export interface A2AChannel {
+export interface Channel {
   open (handshake: ChannelHandshake): void
   send (msg: JsonRpcMessage): boolean
   close (): void
 }
 
-// One a2a/v1 channel per connection. JSON-RPC envelopes travel as JSON
-// messages; tasks are multiplexed by JSON-RPC id.
-export function createChannel (stream: unknown, handlers: ChannelHandlers): A2AChannel | null {
+// One pai/v1 channel per connection, beside the store's replication on
+// the same Protomux. JSON-RPC envelopes travel as JSON messages.
+export function createChannel (stream: unknown, handlers: ChannelHandlers): Channel | null {
   const mux = Protomux.from(stream)
   const channel = mux.createChannel({
     protocol: PROTOCOL,

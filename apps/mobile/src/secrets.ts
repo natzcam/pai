@@ -1,4 +1,4 @@
-// This phone's keys (its device key pair and its group's keys: see
+// This phone's keys (its device key pair and its identity's keys: see
 // packages/worklet/src/node.ts's PhoneSecrets) live in the OS's key store
 // (Keychain, Keystore), readable only while the phone is unlocked and
 // never backed up or moved to another phone. pai's worklet gets them at

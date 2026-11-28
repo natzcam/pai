@@ -1,9 +1,18 @@
-// app.json, plus one thing a static config can't say: the iOS addons are
+// app.json, plus what a static config can't say: Android's Firebase file
+// when there is one, and that the iOS addons are
 // linked from the Podfile itself, as CocoaPods reads it. react-native-bare-
 // kit's podspecs pick up ios/addons/*.xcframework when `pod install` runs,
 // and on EAS the post-install hook (eas-build-post-install) runs too late
 // for that (lahar shipped an iOS build with no addons that way).
+const fs = require('fs')
+const path = require('path')
 const { withPodfile } = require('expo/config-plugins')
+
+// Firebase's config for Android push (FCM), which the computers'
+// notifications need (src/notifications.ts). Only wired in when the file
+// is there: a checkout without it still builds, and Android just never
+// gets a push token.
+const googleServicesFile = path.join(__dirname, 'google-services.json')
 
 const MARKER = "# pai: link the worklet's iOS addons"
 
@@ -15,4 +24,7 @@ function withLinkedAddons (config) {
   })
 }
 
-module.exports = ({ config }) => withLinkedAddons(config)
+module.exports = ({ config }) => {
+  if (fs.existsSync(googleServicesFile)) config = { ...config, android: { ...config.android, googleServicesFile: './google-services.json' } }
+  return withLinkedAddons(config)
+}

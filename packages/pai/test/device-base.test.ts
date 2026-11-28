@@ -5,7 +5,6 @@ import { randomBytes } from 'node:crypto'
 import Corestore from 'corestore'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DeviceBase } from '../src/devices/base.js'
-import { card } from './helpers.js'
 
 const cleanup: Array<() => Promise<unknown>> = []
 afterEach(async () => {
@@ -67,7 +66,7 @@ describe('DeviceBase', () => {
     expect(b.hasDevice(devA)).toBe(false)
   })
 
-  it('starts with its creating device, which can set the card', async () => {
+  it('starts with its creating device, which stays its last', async () => {
     const s = await store()
     const device = id()
     const key = await DeviceBase.create(s, Buffer.from(device, 'hex'), 'laptop')
@@ -75,8 +74,6 @@ describe('DeviceBase', () => {
     expect(d.state.devices.map((x) => [x.device, x.name])).toEqual([[device, 'laptop']])
     expect(d.hasDevice(device)).toBe(true)
     expect(d.hasDevice(id())).toBe('pending')
-    await d.append({ type: 'card.set', card: card('me') as any })
-    expect(d.state.card?.name).toBe('me')
     await expect(d.append({ type: 'device.remove', device })).resolves.toBeUndefined()
     expect(d.hasDevice(device)).toBe(true) // the last device stays
   })
@@ -151,7 +148,7 @@ describe('DeviceBase', () => {
     await a.append({ type: 'device.remove', device: devB })
     await until(() => a.state.signers.length === 2 && !a.state.signers.includes(hex(b.writerKey)), [a, c], 15_000)
     const before = a.base.signedLength
-    for (let i = 0; i < 5; i++) await a.append({ type: 'card.set', card: { ...card('me'), version: `${i}` } as any })
+    for (let i = 0; i < 5; i++) await a.append({ type: 'device.add', device: id(), writer: id() })
     await until(() => a.base.signedLength > before && c.hasDevice(devB) === false, [a, c], 15_000)
   })
 })

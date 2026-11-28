@@ -43,6 +43,12 @@
           }
         }
       ],
+      [
+        "expo-notifications",
+        {
+          "color": "#2F5D50"
+        }
+      ],
       "expo-status-bar",
       [
         "expo-secure-store",

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Agents from the phone, end to end, on an Android device or emulator:
-// a daemon here hosts agents (pai daemon --host); the app joins its
+// a daemon here hosts agents (pai daemon); the app joins its
 // identity, makes a Claude Code agent in a folder it picks on the host,
 // chats with it, says no to a permission request and sees the agent told,
 // and reads the file the agent wrote in the folder's changes. Claude Code
@@ -27,7 +27,7 @@ const work = mkdtempSync(path.join(tmpdir(), 'pai-agents-'))
 const desk = path.join(work, 'desk')
 const code = path.join(work, 'code')
 const fakes = path.join(work, 'bin')
-const env = { ...process.env, PATH: `${fakes}${path.delimiter}${process.env.PATH}` }
+const env = { ...process.env, PATH: `${fakes}${path.delimiter}${process.env.PATH}`, PAI_HOME: desk }
 const pai = (...args) => execFileSync(process.execPath, [bin, ...args], { cwd: desk, encoding: 'utf8', env }).trim()
 let daemon = null
 
@@ -38,10 +38,10 @@ try {
   chmodSync(path.join(fakes, 'claude'), 0o755)
   execFileSync('git', ['init', '-q'], { cwd: path.join(code, 'app') })
   pai('init', '--name', 'me')
-  daemon = spawn(process.execPath, [bin, 'daemon', '--host', '--root', code, '--listen', '127.0.0.1:0'], { cwd: desk, env, stdio: ['ignore', 'pipe', 'inherit'] })
+  daemon = spawn(process.execPath, [bin, 'daemon', '--root', code], { cwd: desk, env, stdio: ['ignore', 'pipe', 'inherit'] })
   await new Promise((resolve, reject) => {
     let out = ''
-    daemon.stdout.on('data', (d) => { out += d; if (/hosts agents for your phone/.test(out) && /^gateway: /m.test(out)) resolve() })
+    daemon.stdout.on('data', (d) => { out += d; if (/hosting agents for your phone/.test(out)) resolve() })
     daemon.on('exit', () => { reject(new Error(`The daemon stopped: ${out}`)) })
   })
   const invite = pai('device', 'invite').split('\n')[0]

@@ -1,20 +1,19 @@
-// This phone: which device of whom it is, its lock, and leaving.
+// This phone: which device it is, your other devices, its lock, and leaving.
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Switch, View } from 'react-native'
 import { pai } from './worklet'
 import { lockWanted, setLockWanted } from './secrets'
 import { canLock } from './Lock'
-import type { Member, Status } from './types'
+import type { Status } from './types'
 import { Body, Button, Card, Note, Row, Section, Small, useTheme } from './ui'
 
-export function Device ({ status, members, onLeft }: { status: Status, members: Member[], onLeft: (s: Status) => void }): ReactNode {
+export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status) => void }): ReactNode {
   const t = useTheme()
   const [lock, setLock] = useState<boolean | null>(null)
   const [lockable, setLockable] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const me = members.find((m) => m.id === status.identity)
 
   useEffect(() => {
     lockWanted().then(setLock, () => { setLock(true) })
@@ -48,13 +47,22 @@ export function Device ({ status, members, onLeft }: { status: Status, members: 
       <Section title='This phone'>
         <Card>
           <Body>{status.name ?? 'phone'}</Body>
-          <Small>A device of {me?.name ?? 'your identity'}{status.roles.length ? ` (${status.roles.join(', ')})` : ''}, in {status.groups.length === 0 ? 'no group yet (it gets them from your other devices)' : status.groups.map((g) => `${g.name} (${g.members})`).join(', ')}.</Small>
           <Small>Device</Small>
           <Body mono>{status.device ?? '…'}</Body>
           <Small>Identity</Small>
           <Body mono>{status.identity ?? '…'}</Body>
           <Small>{status.peers > 0 ? `Connected to ${status.peers} device${status.peers === 1 ? '' : 's'}` : 'Not connected to another device right now'}</Small>
         </Card>
+      </Section>
+
+      <Section title='Your devices' count={status.devices.length}>
+        {status.devices.map((d) => (
+          <Card key={d.device}>
+            <Body>{d.name ?? 'device'}{d.device === status.device ? ' (this phone)' : ''}</Body>
+            <Small>{d.device === status.device ? 'here' : d.connected ? 'connected' : 'not connected now'} · {d.device.slice(0, 8)}…</Small>
+          </Card>
+        ))}
+        <Small>Add another (a computer, a second phone) with `pai device invite` on a computer; remove one with `pai device remove`.</Small>
       </Section>
 
       <Section title='Lock'>

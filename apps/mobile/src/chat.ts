@@ -10,37 +10,19 @@ export type ChatItem =
   | { key: string, kind: 'approval', id: string, tool: string, summary: string, input: string, state: 'waiting' | 'allowed' | 'denied' | 'expired' }
   | { key: string, kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { key: string, kind: 'note', text: string }
-  | { key: string, kind: 'flow', group: string, groupName: string, spec: FlowDraftSpec | null, problems: string[], warnings: string[], fixing: boolean }
 
-// A workflow an agent wrote (pai's FlowSpec, as far as the app reads it).
-export interface FlowDraftStep {
-  name: string
-  to?: string | null
-  text?: string
-  after?: string[]
-  if?: { step: string, equals?: string, contains?: string, failed?: boolean, not?: boolean }
-  map?: string
-  copies?: number
-  settle?: 'all' | 'first' | { agree: number }
-  repeat?: { from: string, until: { step: string, equals?: string, contains?: string, failed?: boolean, not?: boolean }, max: number }
-  flow?: unknown
-}
-export interface FlowDraftSpec { name?: string, steps: FlowDraftStep[] }
-
-// What a chat can do, whichever kind of agent it's with. `write`: ask a
-// host agent for a workflow in a group.
+// What a chat can do, whichever kind of agent it's with.
 export interface ChatActions {
   send (text: string): Promise<void>
   stop (): Promise<void>
   approve (id: string, allow: boolean, always?: boolean): Promise<void>
   newChat (): Promise<void>
-  write?: (text: string, group: string) => Promise<void>
 }
 
 // ---- a pai host's agents ----
 
 export type HostEvent = { seq: number, epoch: string, agent: string, at: number } & (
-  | { kind: 'user', text: string, auto?: true }
+  | { kind: 'user', text: string }
   | { kind: 'delta', text: string }
   | { kind: 'reply', text: string }
   | { kind: 'tool', toolId: string, name: string, summary: string, input: string }
@@ -49,7 +31,6 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'decided', approvalId: string, allow: boolean, always: boolean }
   | { kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { kind: 'cleared' }
-  | { kind: 'flow', group: string, groupName: string, spec: unknown, problems: string[], warnings: string[], fixing: boolean }
 )
 
 // Folds a host agent's events, in order, into chat items.
@@ -60,8 +41,7 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
     // Numbers start over when the host restarts: the epoch tells them apart.
     const key = `${e.epoch}-${e.seq}`
     switch (e.kind) {
-      // The host's own message: a workflow's problems, sent back to fix.
-      case 'user': items.push(e.auto ? { key, kind: 'note', text: 'pai sent it what the check found, to fix.' } : { key, kind: 'user', text: e.text }); break
+      case 'user': items.push({ key, kind: 'user', text: e.text }); break
       case 'delta': {
         const at = live()
         const cur = items[at]
@@ -103,27 +83,9 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
         break
       }
       case 'cleared': items.push({ key, kind: 'note', text: 'New chat: the agent starts fresh from here.' }); break
-      case 'flow': items.push({ key, kind: 'flow', group: e.group, groupName: e.groupName, spec: isSpec(e.spec) ? e.spec : null, problems: e.problems, warnings: e.warnings, fixing: e.fixing }); break
     }
   }
   return items
-}
-
-function isSpec (v: unknown): v is FlowDraftSpec {
-  return typeof v === 'object' && v !== null && Array.isArray((v as FlowDraftSpec).steps) && (v as FlowDraftSpec).steps.every((s) => typeof s === 'object' && s !== null && typeof s.name === 'string')
-}
-
-// A workflow's steps by stage: a step's stage is one past the latest one
-// it waits for, so the steps on one stage can run side by side.
-export function stages (spec: FlowDraftSpec): FlowDraftStep[][] {
-  const at = new Map<string, number>()
-  const out: FlowDraftStep[][] = []
-  for (const s of spec.steps) {
-    const n = Math.max(-1, ...(s.after ?? []).map((a) => at.get(a) ?? -1)) + 1
-    at.set(s.name, n)
-    ;(out[n] ??= []).push(s)
-  }
-  return out.filter(Boolean)
 }
 
 // ---- Managed Agents ----

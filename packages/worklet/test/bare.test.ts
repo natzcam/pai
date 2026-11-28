@@ -8,7 +8,9 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Duplex } from 'node:stream'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { GroupIdentity, createGroup, createIdentity } from '../../pai/src/identity/group.js'
+import { Host } from '../../pai/src/host/host.js'
+import { createIdentity } from '../../pai/src/identity.js'
+import { Pai } from '../../pai/src/node.js'
 import { loadKeyPair } from '../../pai/src/store/key-file.js'
 import { useTestnet, waitFor } from '../../pai/test/helpers.js'
 
@@ -62,20 +64,22 @@ class App {
 }
 
 describe.skipIf(sidecar === null)('the worklet under Bare (needs bare-sidecar)', () => {
-  const { agent, tempdir, bootstrap } = useTestnet()
+  const { tempdir, bootstrap, later } = useTestnet()
 
   beforeAll(() => {
     execFileSync(process.execPath, [join(here, 'scripts/build.mjs'), 'src/worklet.ts'], { stdio: 'inherit' })
   }, 60_000)
 
-  it('joins an identity and finishes a job, from Bare', async () => {
-    const storage = await tempdir('admin')
-    const keyPair = await loadKeyPair(storage)
-    const keys = await createIdentity({ storage, keyPair, name: 'boss' })
-    const entry = await createGroup({ storage, keys, keyPair, name: 'team', member: 'boss' })
-    const boss = new GroupIdentity({ storage, keys, groups: [entry] })
-    await agent('admin', { storage, identity: boss })
-    const team = boss.group()
+  it('joins an identity and drives a computer\'s agents, from Bare', async () => {
+    const storage = await tempdir('desk')
+    const keys = await createIdentity({ storage, keyPair: await loadKeyPair(storage), name: 'desk' })
+    const desk = new Pai({ storage, keys, bootstrap: bootstrap() })
+    await desk.ready()
+    const root = await tempdir('work')
+    const host = new Host({ storage, roots: [root], name: 'desk' })
+    await host.open()
+    desk.addService(host)
+    later(async () => { await host.close(); await desk.close() })
 
     const child = spawn(bare, [join(here, 'dist/worklet.cjs')], { stdio: ['ignore', 'inherit', 'inherit', 'pipe'] })
     const exited = new Promise((resolve) => child.on('exit', resolve))
@@ -83,21 +87,17 @@ describe.skipIf(sidecar === null)('the worklet under Bare (needs bare-sidecar)',
     try {
       const dir = await tempdir('phone')
       expect(await app.call('init', { dir, bootstrap: bootstrap(), timeout: 20_000 })).toMatchObject({ joined: false })
-      await expect(app.call('inbox')).rejects.toThrow(/hasn't joined/)
+      await expect(app.call('hosts')).rejects.toThrow(/hasn't joined/)
       await expect(app.call('nope')).rejects.toThrow(/No such method/)
 
-      const { code } = await boss.inviteDevice()
+      const { code } = await desk.inviteDevice()
       const joined = await app.call('join', { code, name: 'pocket' })
-      expect(joined.status).toMatchObject({ joined: true, running: true, identity: boss.self })
+      expect(joined.status).toMatchObject({ joined: true, running: true, identity: desk.identity })
       expect(joined.secrets).toMatchObject({ pai: 'phone/1', name: 'pocket' })
-      await waitFor(() => app.changes.some((s) => s.writable), 30_000)
-
-      const job = await team.postJob({ text: 'ship it?' }, { to: boss.self })
-      await waitFor(async () => (await app.call('inbox')).open.some((j: any) => j.id === job.id), 30_000)
-      expect(await app.call('take', { id: job.id })).toMatchObject({ mine: true, input: 'ship it?' })
-      await app.call('finish', { id: job.id, state: 'done', text: 'shipped' })
-      await waitFor(async () => (await team.getJob(job.id))?.state === 'done', 30_000)
-      expect((await team.getJob(job.id))?.result).toBe('shipped')
+      await waitFor(async () => (await app.call('hosts')).length === 1, 30_000, 'the host')
+      const made = await app.call('host', { device: desk.device, method: 'CreateAgent', params: { name: 'coder', cwd: root } })
+      expect(await app.call('host', { device: desk.device, method: 'Agents', params: {} })).toMatchObject({ agents: [{ id: made.id, name: 'coder' }] })
+      expect(app.changes.length).toBeGreaterThan(0)
     } finally {
       child.kill('SIGTERM')
       await exited

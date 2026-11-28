@@ -78,6 +78,19 @@ export interface TurnResult {
 
 export const MAX_FIELD = 4000
 
+// What a harness gets of the daemon's environment: only what its login,
+// network and locale need, so it never attaches to a session the daemon
+// was started from.
+export const ENV_KEEP = [
+  'HOME', 'PATH', 'USER', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ',
+  'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
+  'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL',
+  'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'
+]
+
+// A Claude Code agent's tools when it may only read.
+export const READ_TOOLS = 'Read,Grep,Glob'
+
 export function clip (s: string, max = MAX_FIELD): string {
   return s.length > max ? s.slice(0, max) + '…' : s
 }

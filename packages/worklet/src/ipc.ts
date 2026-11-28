@@ -1,9 +1,7 @@
 // The app's line to the worklet: newline-delimited JSON over the
 // worklet's IPC stream. The app sends requests, `{ id, method, params }`;
 // the worklet answers each with `{ id, result }` or `{ id, error }`, and
-// tells of changes on its own: `{ event: 'change', status }`, and
-// `{ event: 'secrets', secrets }` when the keys change (a group learned
-// from another device), for the app to keep.
+// tells of changes on its own: `{ event: 'change', status }`.
 //
 // The first request is `init` with `{ dir, secrets }` (the app's folder for
 // pai, the keys it keeps if the phone has joined, and optionally DHT
@@ -26,29 +24,14 @@ const METHODS: Record<string, (node: PhoneNode, p: Params) => Promise<unknown> |
   status: (n) => n.status(),
   start: async (n) => await n.start(),
   join: async (n, p) => await n.join(p.code as string, p.name as string),
-  inbox: async (n) => await n.inbox(),
-  jobs: async (n) => await n.jobs(),
-  members: (n) => n.members(),
-  job: async (n, p) => await n.job(p.id as string),
-  take: async (n, p) => await n.take(p.id as string),
-  finish: async (n, p) => await n.finish(p.id as string, p.state as 'done' | 'failed', (p.text ?? null) as string | null),
-  release: async (n, p) => await n.release(p.id as string),
-  answer: async (n, p) => await n.answer(p.id as string, p.text as string),
-  cancel: async (n, p) => await n.cancel(p.id as string),
-  post: async (n, p) => await n.post(p.spec as never, { ...(typeof p.to === 'string' ? { to: p.to } : {}), ...(typeof p.group === 'string' ? { group: p.group } : {}) }),
-  approve: async (n, p) => { await n.approve(p.pid as string); return null },
-  flows: async (n) => await n.flows(),
-  flow: async (n, p) => await n.flow(p.id as string),
-  rerun: async (n, p) => await n.rerun(p.from as string, p.input as string),
-  startFlow: async (n, p) => await n.startFlow(p.spec as never, p.input as string, typeof p.group === 'string' ? p.group : undefined, typeof p.key === 'string' ? p.key : undefined),
-  cancelFlow: async (n, p) => { await n.cancelFlow(p.id as string); return null },
   hosts: async (n) => await n.hosts(),
   host: async (n, p) => await n.host(p.device as string, p.method as string, p.params),
   leave: async (n) => { await n.leave(); return n.status() },
   wipe: async (n) => { await n.wipe(); return n.status() }
 }
 
-// Largest line accepted from the app (a job's spec is up to 16 KiB).
+// Largest line accepted from the app (a message to an agent is up to
+// 100 000 characters).
 const MAX_LINE = 1024 * 1024
 
 export function serve (stream: Duplex, make: (opts: PhoneNodeOptions) => PhoneNode = (o) => new PhoneNode(o)): { suspend: () => Promise<void>, resume: () => Promise<void>, close: () => Promise<void> } {
@@ -80,7 +63,6 @@ export function serve (stream: Duplex, make: (opts: PhoneNodeOptions) => PhoneNo
       }
       node = fresh
       fresh.on('change', () => { send({ event: 'change', status: fresh.status() }) })
-      fresh.on('secrets', (secrets: unknown) => { send({ event: 'secrets', secrets }) })
       return fresh.status()
     }
     const fn = Object.hasOwn(METHODS, method) ? METHODS[method] : undefined
