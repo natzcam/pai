@@ -5,7 +5,7 @@ import { Chat } from '../src/Chat'
 
 jest.mock('../src/worklet', () => ({ pai: { call: jest.fn() } }))
 
-const ev = (seq: number, e: Record<string, unknown>): HostEvent => ({ seq, agent: 'a', at: seq, ...e } as HostEvent)
+const ev = (seq: number, e: Record<string, unknown>): HostEvent => ({ seq, epoch: 'e1', agent: 'a', at: seq, ...e } as HostEvent)
 
 describe('chat items', () => {
   it('folds a host agent\'s events: streamed replies, tools, approvals', () => {

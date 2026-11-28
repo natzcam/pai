@@ -1,7 +1,7 @@
 // Your computers that host agents (pai daemon --host), reached through
 // pai's worklet as devices of your identity: their agents, and a live
 // chat with each (packages/pai/src/host/host.ts has the methods).
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { pai } from './worklet'
 import { hostItems } from './chat'
 import type { ChatActions, ChatItem, HostEvent } from './chat'
@@ -53,10 +53,8 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
   const [items, setItems] = useState<ChatItem[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const alive = useRef(true)
-
   useEffect(() => {
-    alive.current = true
+    const alive = { current: true }
     let seq = 0
     let epoch: string | undefined
     let shown: ChatItem[] = []
@@ -76,8 +74,8 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
           const res = await call<{ epoch: string, seq: number, reset: boolean, events: HostEvent[] }>(device, 'Events', { after: seq, wait: 25_000, ...(epoch ? { epoch } : {}) }, 45_000)
           if (!alive.current) return
           if (res.reset) { epoch = undefined; continue }
+          const mine = res.events.filter((e) => e.agent === agent && e.seq > seq)
           seq = res.seq
-          const mine = res.events.filter((e) => e.agent === agent)
           if (mine.length > 0) {
             show(hostItems(mine, shown))
             for (const e of mine) {

@@ -174,7 +174,7 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
         {where !== null && where !== 'cloud' && !where.info.harnesses.some((h) => h.name === 'claude' && h.installed) && <Note color={t.warn}>Claude Code isn’t installed on {where.info.name} (or isn’t on its PATH).</Note>}
       </Section>
 
-      {where !== null && where !== 'cloud' && <FolderPicker host={where} picked={cwd} onPick={setCwd} />}
+      {where !== null && where !== 'cloud' && <FolderPicker key={where.device} host={where} picked={cwd} onPick={setCwd} />}
 
       {where !== null && (
         <>

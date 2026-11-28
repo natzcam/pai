@@ -21,7 +21,7 @@ export interface ChatActions {
 
 // ---- a pai host's agents ----
 
-export type HostEvent = { seq: number, agent: string, at: number } & (
+export type HostEvent = { seq: number, epoch: string, agent: string, at: number } & (
   | { kind: 'user', text: string }
   | { kind: 'delta', text: string }
   | { kind: 'reply', text: string }
@@ -38,7 +38,8 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
   const items = [...before]
   const live = (): number => items.findIndex((i) => i.kind === 'reply' && i.live)
   for (const e of events) {
-    const key = `${e.seq}`
+    // Numbers start over when the host restarts: the epoch tells them apart.
+    const key = `${e.epoch}-${e.seq}`
     switch (e.kind) {
       case 'user': items.push({ key, kind: 'user', text: e.text }); break
       case 'delta': {

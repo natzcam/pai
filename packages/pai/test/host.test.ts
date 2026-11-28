@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Host } from '../src/host/host.js'
@@ -149,6 +149,64 @@ describe('a host', () => {
       expect(JSON.parse(await readFile(join((again as any).socket.split('/approve.sock')[0], 'agents.json'), 'utf-8')).agents[0].allowed).toEqual(['Bash'])
     } finally {
       await again.close()
+    }
+  }, 60_000)
+
+  it('keeps a session through a stop, forgets it on a new chat even mid-turn, and diffs a folder inside a repo', async () => {
+    const { host: h, root } = await host()
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: root })
+      await mkdir(join(root, 'pkg', 'app'), { recursive: true })
+      await writeFile(join(root, 'pkg', 'app', 'old.txt'), 'old\n')
+      execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.'], { cwd: root })
+      execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'x'], { cwd: root })
+      const a = await h.createAgent({ name: 'coder', cwd: join(root, 'pkg', 'app'), mode: 'edits' })
+      h.send(a.id, 'hi')
+      let events = await until(h, 0, (e) => e.kind === 'done')
+      const session = h.agents()[0]!.session
+      expect(session).toMatch(/^s-/)
+
+      // Stopped at once, before claude says anything: the session stays.
+      h.send(a.id, 'sleep')
+      h.stop(a.id)
+      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
+      expect(h.agents()[0]!.session).toBe(session)
+
+      // A new chat while a turn runs: the turn doesn't bring the session back.
+      h.send(a.id, 'sleep')
+      await until(h, events.at(-1)!.seq, (e) => e.kind === 'user')
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await h.newChat(a.id)
+      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
+      expect(h.agents()[0]!.session).toBeNull()
+
+      // Paths in the diff are the agent folder's, statuses included.
+      await rm(join(root, 'pkg', 'app', 'old.txt'))
+      h.send(a.id, 'write')
+      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
+      expect((await h.diff(a.id)).files.map((f) => [f.path, f.status])).toEqual([['old.txt', 'D'], ['made.txt', 'new']])
+      expect((await h.diff(a.id)).files[1]!.patch).toContain('+hello')
+
+      // Its folder gone: said so, not "claude isn't installed".
+      await rm(join(root, 'pkg', 'app'), { recursive: true })
+      h.send(a.id, 'hi')
+      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
+      expect(events.at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('isn\'t there any more') })
+
+      // History and the sequence number it goes up to agree.
+      const at = await h.historyAt(a.id)
+      expect(at.events.at(-1)!.seq).toBe(at.seq)
+      expect(at.events.every((e) => e.epoch === h.epoch)).toBe(true)
+
+      // A deleted agent leaves no chat behind, even one deleted mid-turn.
+      await mkdir(join(root, 'pkg', 'app'), { recursive: true })
+      h.send(a.id, 'sleep')
+      await until(h, events.at(-1)!.seq, (e) => e.kind === 'user')
+      await h.deleteAgent(a.id)
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      await expect(readFile(join((h as any).socket.split('/approve.sock')[0], 'chats', `${a.id}.jsonl`))).rejects.toThrow()
+    } finally {
+      await h.close()
     }
   }, 60_000)
 

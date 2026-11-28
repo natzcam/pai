@@ -60,10 +60,16 @@ export interface HostAgent {
   created: number
 }
 
+// Bumped when an agent's session is reset (a new chat, another folder), so
+// a turn that was running then doesn't put its session back.
+const generations = new WeakMap<HostAgent, number>()
+const generation = (a: HostAgent): number => generations.get(a) ?? 0
+const resetSession = (a: HostAgent): void => { a.session = null; generations.set(a, generation(a) + 1) }
+
 // What happened in a chat. `seq` orders all of a host's events (reset when
 // it restarts: `epoch` changes); `delta` events are live only, the rest are
 // also kept in the agent's history.
-export type HostEvent = { seq: number, agent: string, at: number } & (
+export type HostEvent = { seq: number, epoch: string, agent: string, at: number } & (
   | { kind: 'user', text: string }
   | { kind: 'delta', text: string }
   | { kind: 'reply', text: string }
@@ -74,7 +80,7 @@ export type HostEvent = { seq: number, agent: string, at: number } & (
   | { kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { kind: 'cleared' }
 )
-type NewEvent = HostEvent extends infer E ? E extends HostEvent ? Omit<E, 'seq' | 'at'> : never : never
+type NewEvent = HostEvent extends infer E ? E extends HostEvent ? Omit<E, 'seq' | 'epoch' | 'at'> : never : never
 
 export interface HostOptions {
   // The agent's storage folder; the host keeps its files in host/.
@@ -180,7 +186,7 @@ export class Host {
       case 'Send': this.send(str(p, 'agent'), str(p, 'text', MAX_TEXT)); return {}
       case 'Stop': this.stop(str(p, 'agent')); return {}
       case 'NewChat': await this.newChat(str(p, 'agent')); return {}
-      case 'History': return { epoch: this.epoch, seq: this.#seq, events: await this.history(str(p, 'agent')) }
+      case 'History': return await this.historyAt(str(p, 'agent'))
       case 'Events': return await this.events(num(p, 'after'), optNum(p, 'wait') ?? MAX_WAIT, optString(p, 'epoch'))
       case 'Approve': this.approve(str(p, 'approvalId'), p.allow === true, { always: p.always === true, ...(optString(p, 'message') !== undefined ? { message: optString(p, 'message')! } : {}) }); return {}
       case 'Diff': return await this.diff(str(p, 'agent'))
@@ -246,7 +252,7 @@ export class Host {
     if (p.cwd !== undefined) {
       const cwd = await this.#inRoots(str(p, 'cwd', 4096))
       // The session belongs to the folder it ran in.
-      if (cwd !== a.cwd) a.session = null
+      if (cwd !== a.cwd) resetSession(a)
       a.cwd = cwd
     }
     await this.#save()
@@ -273,7 +279,9 @@ export class Host {
     this.#running.set(id, run)
     this.#tokens.set(run.token, id)
     this.#emit({ agent: id, kind: 'user', text })
-    void this.#turn(a, text, run).finally(() => {
+    void this.#turn(a, text, run).catch((err: unknown) => {
+      this.#emit({ agent: id, kind: 'done', ok: false, why: err instanceof Error ? err.message : String(err), cost: null })
+    }).finally(() => {
       this.#running.delete(id)
       this.#tokens.delete(run.token)
       for (const [pid, p] of this.#pending) {
@@ -293,9 +301,20 @@ export class Host {
   async newChat (id: string): Promise<void> {
     const a = this.#agent(id)
     this.stop(id)
-    a.session = null
+    resetSession(a)
     await this.#save()
     this.#emit({ agent: id, kind: 'cleared' })
+  }
+
+  // The agent's kept events and the sequence number they go up to: read in
+  // turn with the appends, so every event up to `seq` is in them and none
+  // after it (the phone reads on from `seq`).
+  async historyAt (id: string): Promise<{ epoch: string, seq: number, events: HostEvent[] }> {
+    this.#agent(id)
+    const seq = this.#seq
+    const read = this.#saving.then(async () => await this.history(id))
+    this.#saving = read.then(() => {}, () => {})
+    return { epoch: this.epoch, seq, events: await read }
   }
 
   // The agent's kept events, the latest HISTORY.
@@ -358,11 +377,19 @@ export class Host {
     } catch {
       return { git: false, files: [], truncated: false }
     }
+    // Status names paths from the repo's top; the diff (--relative), from
+    // the agent's folder, which may be inside it.
+    const prefix = (await git('rev-parse', '--show-prefix')).trim()
     const status = new Map<string, string>()
-    for (const line of (await git('status', '--porcelain=v1', '--untracked-files=all', '.')).split('\n')) {
-      if (line.length < 4) continue
-      const path = line.slice(3).split(' -> ').pop()!
-      status.set(path, line.slice(0, 2).trim() || 'M')
+    const entries = (await git('status', '--porcelain=v1', '-z', '--untracked-files=all', '.')).split('\0')
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]!
+      if (entry.length < 4) continue
+      const xy = entry.slice(0, 2)
+      // A rename's old path follows it.
+      if (xy.includes('R') || xy.includes('C')) i++
+      const path = entry.slice(3)
+      status.set(path.startsWith(prefix) ? path.slice(prefix.length) : path, xy.trim() || 'M')
     }
     const hasHead = await git('rev-parse', '--verify', 'HEAD').then(() => true, () => false)
     const patch = hasHead ? await git('diff', 'HEAD', '--no-color', '--relative', '--', '.') : await git('diff', '--cached', '--no-color', '--relative', '--', '.')
@@ -399,6 +426,12 @@ export class Host {
 
   async #turn (a: HostAgent, text: string, run: Running): Promise<void> {
     const bin = this.#opts.bins?.claude ?? 'claude'
+    const gen = generation(a)
+    const resumed = a.session
+    if (!(await stat(a.cwd).then((st) => st.isDirectory(), () => false))) {
+      this.#emit({ agent: a.id, kind: 'done', ok: false, why: `Its folder ${a.cwd} isn't there any more`, cost: null })
+      return
+    }
     await writeFile(run.mcp, JSON.stringify({ mcpServers: { pai_host: { command: process.execPath, args: [join(this.#dir, 'approver.cjs')], env: { PAI_HOST_SOCKET: this.socket, PAI_HOST_TOKEN: run.token } } } }))
     const prompt = !a.session && a.instructions ? `${a.instructions}\n\n${text}` : text
     const args = [
@@ -415,12 +448,14 @@ export class Host {
     let error: string | null = null
     let cost: number | null = null
     let session: string | null = null
+    let heard = false
     const flush = (): void => {
       if (streamed) this.#emit({ agent: a.id, kind: 'reply', text: streamed })
       streamed = ''
     }
     const tools = new Set<string>()
     const line = (e: any): void => {
+      heard = true
       if (typeof e?.session_id === 'string') session = e.session_id
       if (e?.type === 'stream_event' && e.event?.type === 'content_block_delta' && e.event.delta?.type === 'text_delta' && typeof e.event.delta.text === 'string') {
         streamed += e.event.delta.text
@@ -465,10 +500,14 @@ export class Host {
     // The final answer, when nothing streamed it.
     if (!said && final) streamed = final
     flush()
-    // A session that can't be resumed fails before saying anything: the
-    // next message starts afresh.
-    if (error !== null && a.session && !said && session === null) a.session = null
-    else if (session) a.session = session
+    // A session claude can't resume fails before it prints anything: the
+    // next message starts afresh. Stopping, or failing to start claude at
+    // all, keeps the session. A reset during the turn stands.
+    if (generation(a) === gen) {
+      const lost = resumed !== null && error !== null && !heard && !run.abort.signal.aborted && !spawnError && code !== 0
+      if (lost) resetSession(a)
+      else if (session) a.session = session
+    }
     if (this.#agents.has(a.id)) await this.#save()
     this.#emit({ agent: a.id, kind: 'done', ok: error === null, why: error, cost })
   }
@@ -509,10 +548,10 @@ export class Host {
   // ---- keeping things ----
 
   #emit (e: NewEvent): void {
-    const event = { ...e, seq: ++this.#seq, at: Date.now() } as HostEvent
+    const event = { ...e, seq: ++this.#seq, epoch: this.epoch, at: Date.now() } as HostEvent
     this.#ring.push(event)
     if (this.#ring.length > RING) this.#ring.splice(0, this.#ring.length - RING)
-    if (event.kind !== 'delta') {
+    if (event.kind !== 'delta' && this.#agents.has(event.agent)) {
       const file = this.#chatFile(event.agent)
       this.#saving = this.#saving.then(async () => { await appendFile(file, JSON.stringify(event) + '\n') }).catch(() => {})
     }

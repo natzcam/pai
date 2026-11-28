@@ -142,11 +142,12 @@ export function useCloudChat (agent: CloudAgent): { items: ChatItem[], busy: boo
   const [events, setEvents] = useState<CloudEvent[]>([])
   const [error, setError] = useState<string | null>(null)
   const [session, setSession] = useState<string | null>(agent.sessionId)
-  const alive = useRef(true)
   const kick = useRef<() => void>(() => {})
 
   useEffect(() => {
-    alive.current = true
+    // This run's own: a poll of an earlier session that ends after a new
+    // chat started sees it's over.
+    const alive = { current: true }
     if (session === null) { setEvents([]); return () => { alive.current = false } }
     const byId = new Map<string, CloudEvent>()
     let last: string | null = null
