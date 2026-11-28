@@ -81,6 +81,8 @@ class Pai {
   flow = async (id: string): Promise<FlowView | null> => await this.call('flow', { id })
   rerun = async (from: string, input: string): Promise<FlowView> => await this.call('rerun', { from, input })
   cancelFlow = async (id: string): Promise<void> => { await this.call('cancelFlow', { id }) }
+  // `key`: the same start again is the same run.
+  startFlow = async (spec: unknown, input: string, group: string, key: string): Promise<FlowView> => await this.call('startFlow', { spec, input, group, key })
   post = async (text: string, to: string | null, group: string | null): Promise<Job> => await this.call('post', { spec: { text }, ...(to ? { to } : {}), ...(group ? { group } : {}) })
 
   // A call pai never answers (a request it couldn't read) fails after

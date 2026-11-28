@@ -20,13 +20,12 @@ import type { GroupsState } from './config.js'
 import type { GroupIdentity } from '../identity/group.js'
 import { MAX_GROUPS, createGroup, createIdentity, groupName, joinDevice, joinGroup } from '../identity/group.js'
 import { groupId } from '../group/base.js'
-import { MAX_ROLES, admitted, isRoles, isRuleName, isSelector, mayPost } from '../group/state.js'
+import { MAX_ROLES, isRoles, isRuleName, isSelector } from '../group/state.js'
 import type { PolicyRule } from '../group/state.js'
 import { JOB_STATES, MIN_LEASE, isEnded, isJobId, isJobTarget, questionKey, limitsOf, limitsProblem, specProblem } from '../group/jobs.js'
 import type { JobRecord, JobState } from '../group/jobs.js'
 import { flowProblem, scheduleProblem } from '../group/flows.js'
-import { FLOW_FORMAT, checkFlow, flowLayout, groupGuide, unknownFields } from '../group/flow-guide.js'
-import type { GuideMember } from '../group/flow-guide.js'
+import { FLOW_FORMAT, checkFlow, flowLayout, membersGuide, unknownFields } from '../group/flow-guide.js'
 import type { FlowCondition, FlowSpec, FlowView } from '../group/flows.js'
 import { JobWorker } from '../jobs/worker.js'
 import type { GroupState } from '../daemon/client.js'
@@ -34,6 +33,7 @@ import { lockStorage } from '../util/lock.js'
 import { describe, echoHandler, execHandler, stateName, userText } from './handlers.js'
 import { HARNESSES, harnessHandler, harnessName, sessionsFile } from '../harness.js'
 import { Host } from '../host/host.js'
+import type { FlowTools } from '../host/host.js'
 import { interactive } from './interactive.js'
 
 export interface CliIo extends Env {
@@ -210,9 +210,10 @@ gateway to other agents
          [--answer-within <s>]
                               a run that asks a question gives up after this
                               many seconds without an answer (default a day)
-         [--host]             also host coding agents for this identity's
-                              phone: it starts, configures and talks to them,
-                              and approves what they do (Claude Code so far)
+         [--host]             also host agents for this identity's phone: it
+                              starts, configures and talks to them, and
+                              approves what they do (Claude Code, Codex, and
+                              local models through Ollama or LM Studio)
          [--root <dir>]       a folder the host's agents may work in (more
                               than one: repeat; default: this folder)
          [--claude-config <dir>]
@@ -542,11 +543,26 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   if (answerWithin !== undefined && !flags.worker) throw new CliError('--answer-within is for --worker', 2)
   if (!flags.host && (flags.root !== undefined || flags['claude-config'] !== undefined)) throw new CliError('--root and --claude-config are for --host', 2)
   const identity = await identityFor(config)
+  // The host's agents write workflows for the identity's groups, read as
+  // this daemon sees them (members' cards through its connections).
+  let running: Pai | null = null
+  const flowTools: FlowTools = {
+    group: (ref) => { const g = identity.group(ref); return { id: g.id, name: g.name } },
+    guide: async (ref) => {
+      const g = identity.group(ref)
+      return await membersGuide(g.self, g.roster(), !g.base.writable, async (id) => running ? await (await running.route(Buffer.from(id, 'hex'))).card() : null)
+    },
+    check: async (ref, spec) => {
+      const g = identity.group(ref)
+      return checkFlow(spec, { self: g.self, roster: g.roster(), syncing: !g.base.writable })
+    }
+  }
   const agentHost = flags.host
     ? new Host({
       storage: config.storage,
       roots: (flags.root ?? ['.']).map((r) => resolve(io.cwd, r)),
       env: io.env,
+      flows: flowTools,
       ...(flags['claude-config'] !== undefined ? { claudeConfigDir: resolve(io.cwd, flags['claude-config']) } : {})
     })
     : null
@@ -564,6 +580,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
     await agentHost?.close()
     throw err
   })
+  running = pai
   if (only !== undefined) {
     try {
       identity.group(only)
@@ -1237,23 +1254,7 @@ async function flow (args: string[], flags: Flags, io: CliIo): Promise<number> {
         io.stdout.write(`\n## This group\n\nCouldn't read the group's roles and members (it needs a group agent's daemon running here): ${g.error}\n`)
         return 0
       }
-      const { roster } = g.state
-      const now = Date.now()
-      const live = roster.members.filter((m) => admitted(roster, m.id, now))
-      const members: GuideMember[] = await Promise.all(live.map(async (m) => {
-        const card = await Promise.race([g.c.agent(m.id).card().catch(() => null), new Promise<null>((resolve) => setTimeout(() => { resolve(null) }, 3000).unref())])
-        return {
-          id: m.id,
-          name: m.name,
-          roles: m.roles,
-          admin: roster.admins.includes(m.id),
-          ...(card?.description ? { description: card.description } : {}),
-          ...(card?.skills?.length ? { skills: card.skills.map((k) => k.name) } : {})
-        }
-      }))
-      const blocked = [null, ...new Set(live.flatMap((m) => m.roles.map((r) => `role:${r}`))), ...live.map((m) => m.id)].filter((to) => !mayPost(roster, g.state.id, to)).map((to) => to ?? 'anyone (null)')
-      io.stdout.write('\n' + groupGuide(g.state.id, members, blocked))
-      if (!g.state.writable) io.stdout.write('\nThis device is still syncing the group: some members may be missing.\n')
+      io.stdout.write('\n' + await membersGuide(g.state.id, g.state.roster, !g.state.writable, async (id) => await g.c.agent(id).card()))
       return 0
     }
     case 'check': {

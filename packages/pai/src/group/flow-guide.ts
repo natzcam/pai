@@ -10,7 +10,8 @@ import type { FlowCondition, FlowSpec, FlowStep } from './flows.js'
 import { admitted, mayPost } from './state.js'
 import type { Roster } from './state.js'
 
-export const FLOW_FORMAT = `# Writing a pai workflow
+// The format and its patterns, for anyone writing one.
+export const FLOW_SPEC = `# Writing a pai workflow
 
 A workflow is a JSON file: { "name"?: text, "steps": [ step, ... ] }. Each
 step is a job on the group's job board for a role, a member, or anyone; it
@@ -91,7 +92,10 @@ Fan out and gather:
   { "name": "sum", "to": "role:writer", "after": ["check"], "text": "Summarize:\\n{{steps.check}}" }
 
 Vote: { "name": "judge", "to": "role:critic", "copies": 3, "settle": { "agree": 2 }, "text": "Ship it? Reply yes or no.\\n{{input}}" }
+`
 
+// How a coding agent works on one with the CLI.
+const FLOW_WORKING = `
 ## Working on one (for agents)
 
 1. Run \`pai flow guide\` (this) to see the group's roles and members: use
@@ -105,6 +109,8 @@ Vote: { "name": "judge", "to": "role:critic", "copies": 3, "settle": { "agree": 
    (\`pai flow schedule <name> <file> --every <s>\`) only when they say so:
    it posts real jobs to the group.
 `
+
+export const FLOW_FORMAT = FLOW_SPEC + FLOW_WORKING
 
 // What `pai flow guide` adds about the group: who "to" can name.
 export interface GuideMember { id: string, name: string | null, roles: string[], admin: boolean, description?: string, skills?: string[] }
@@ -120,6 +126,28 @@ export function groupGuide (self: string, members: GuideMember[], blocked: strin
   }
   if (blocked.length) lines.push('', `The group's policy doesn't let you post jobs for: ${blocked.join(', ')}`)
   return lines.join('\n') + '\n'
+}
+
+// groupGuide for a group as `self` sees it: its admitted members, each
+// with what its card says (read with `cardOf`, given up on after 3 s),
+// and the targets the policy refuses `self`. `syncing`: this device may
+// be missing members yet.
+export async function membersGuide (self: string, roster: Roster, syncing: boolean, cardOf: (id: string) => Promise<{ description?: string, skills?: Array<{ name: string }> } | null>): Promise<string> {
+  const now = Date.now()
+  const live = roster.members.filter((m) => admitted(roster, m.id, now))
+  const members: GuideMember[] = await Promise.all(live.map(async (m) => {
+    const card = await Promise.race([cardOf(m.id).catch(() => null), new Promise<null>((resolve) => setTimeout(() => { resolve(null) }, 3000).unref())])
+    return {
+      id: m.id,
+      name: m.name,
+      roles: m.roles,
+      admin: roster.admins.includes(m.id),
+      ...(card?.description ? { description: card.description } : {}),
+      ...(card?.skills?.length ? { skills: card.skills.map((k) => k.name) } : {})
+    }
+  }))
+  const blocked = [null, ...new Set(live.flatMap((m) => m.roles.map((r) => `role:${r}`))), ...live.map((m) => m.id)].filter((to) => !mayPost(roster, self, to)).map((to) => to ?? 'anyone (null)')
+  return groupGuide(self, members, blocked) + (syncing ? '\nThis device is still syncing the group: some members may be missing.\n' : '')
 }
 
 // The fields each part of a workflow may have.

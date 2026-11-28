@@ -1183,7 +1183,12 @@ packages/pai/src/
   cli/config.ts         pai.json, the groups file (the identity, its groups, the default)
   cli/handlers.ts       --echo and --exec handlers, reply formatting
   harness.ts            --harness: Claude Code, Codex and Antigravity as handlers
-  host/host.ts          --host: agents for this identity's phone: chats, events, approvals, diffs
+  host/host.ts          --host: agents for this identity's phone: chats, events, approvals, diffs, notifications, workflows they write
+  host/turn.ts          what a turn's driver gets and gives back
+  host/claude.ts        a Claude Code turn (claude -p)
+  host/codex.ts         a Codex turn (codex app-server)
+  host/local.ts         a local model's turn (an OpenAI-compatible API)
+  host/notify.ts        notifications through ntfy
   host/approver.ts      the permission prompt tool a host's Claude Code agents ask
   host/methods.ts       the host's method names
 packages/pai/test/      vitest, integration tests on a hyperdht testnet
@@ -1371,47 +1376,112 @@ the `a2a/v1` channel they already share (`GroupIdentity.addService`; the
 caller is checked as for `pai/Groups`). The phone finds hosts among the
 identity's connected devices (`ownDevices`, then `pai/host/Info`).
 
-- **An agent** is a config the host keeps in `host/agents.json`: a harness
-  (Claude Code so far), a folder inside the host's roots (`--root`, default
-  the daemon's folder; the phone browses them with `pai/host/Folders`), a
-  model, instructions said at the start of a session, a **mode**, the tools
-  the person said may always run, and its Claude Code session. One chat per
-  agent; `NewChat` forgets the session.
-- **Modes:** `ask` (Claude Code's default permissions: anything that needs
-  permission waits for the person), `edits` (`acceptEdits`: edits in its
-  folder go ahead, the rest asks), `read` (`dontAsk` with only Read, Grep
-  and Glob: it never asks).
-- **A turn** (`Send`) runs `claude -p` with `stream-json` in the agent's
-  folder, one turn per agent at a time, resuming its session. Its output
-  becomes **events**: `user`, `delta` (the reply as it streams), `reply`
-  (each whole message), `tool` and `toolResult`, `approval` and `decided`,
-  `done` (ok, why, cost), `cleared`. `Stop` kills the turn's process group.
-  The harness gets only `ENV_KEEP` of the daemon's environment, and, with
-  `--claude-config`, its own Claude Code config folder, so the agents don't
-  run the person's own hooks and CLAUDE.md.
-- **Approvals:** in `ask` and `edits`, claude gets `--permission-prompt-tool
+- **An agent** is a config the host keeps in `host/agents.json`: a harness,
+  a folder inside the host's roots (`--root`, default the daemon's folder;
+  the phone browses them with `pai/host/Folders`), a model, instructions
+  for the start of a conversation, a **mode**, the tools the person said
+  may always run, and its conversation. One chat per agent; `NewChat`
+  forgets the conversation.
+- **Harnesses**, each a driver for one turn (`TurnContext` in `turn.ts`
+  in, events and a `TurnResult` out):
+  - `claude` (`claude.ts`): `claude -p` with `stream-json` in the agent's
+    folder, resuming its Claude Code session; the instructions go before
+    a new session's first message.
+  - `codex` (`codex.ts`): `codex app-server`, whose JSON-RPC over stdio
+    asks before a command or an edit (`codex exec` can't). A turn starts
+    the server, resumes the agent's thread (`thread/resume`) or starts one
+    in its folder with the instructions as developer instructions, runs
+    `turn/start`, and stops the server at `turn/completed`. Its server
+    requests for approval (`item/commandExecution/requestApproval`,
+    `item/fileChange/requestApproval`) go to the person as tools `shell`
+    and `edit`; any other request gets an error. A thread Codex no longer
+    has fails the turn, and the next message starts a new one; a resume
+    that fails otherwise keeps it.
+  - `local` (`local.ts`): a model behind an OpenAI-compatible API on the
+    host (Ollama at `127.0.0.1:11434/v1`, LM Studio at `:1234/v1`, or a
+    URL given), streamed from `/chat/completions`. It has no tools and no
+    folder, so it never asks, and its conversation is the chat's own
+    history since the last new chat (the latest 200 000 characters), with
+    the instructions as the system message. `pai/host/Models` lists the
+    servers that are up and their models.
+- **Modes:** `ask` (anything that needs permission waits for the person),
+  `edits` (edits in its folder go ahead, the rest asks), `read` (it can
+  only read, and never asks). For Claude Code: `default`, `acceptEdits`,
+  and `dontAsk` with only Read, Grep and Glob. For Codex: approval policy
+  `untrusted` in a `read-only` sandbox, `untrusted` in `workspace-write`,
+  and `never` in `read-only`. A local agent is always `read`.
+- **A turn** (`Send`) runs one at a time per agent. Its output becomes
+  **events**: `user` (`auto` when it's the host's own message), `delta`
+  (the reply as it streams), `reply` (each whole message), `tool` and
+  `toolResult`, `approval` and `decided`, `flow` (a workflow it wrote),
+  `done` (ok, why, cost), `cleared`. `done` comes once the turn is over,
+  so a `Send` right after it is taken; a new chat during a turn is
+  `cleared` after that turn's `done`. `Stop` ends the turn: Claude Code
+  and a local request are cut off; a Codex turn is interrupted
+  (`turn/interrupt`, so the thread stays whole) and its server killed if
+  it hasn't ended within 5 s. The harnesses get only `ENV_KEEP` of the
+  daemon's environment, and, with `--claude-config`, Claude Code its own
+  config folder, so the agents don't run the person's own hooks and
+  CLAUDE.md.
+- **Approvals:** a driver asks the host, which emits `approval` and waits;
+  the phone answers with `Approve` (allow, deny with a message, or allow
+  and always allow that tool for this agent), and the verdict goes back
+  to the harness. Claude Code asks through `--permission-prompt-tool
   mcp__pai_host__approve` and an MCP config for it: `host/approver.cjs`
-  (written at start from `approver.ts`), a stdio MCP server that hands each
-  request to the host over a local socket (`host/approve.sock`) with the
-  turn's token, and waits. The host emits `approval`; the phone answers with
-  `Approve` (allow, deny with a message, or allow and always allow that tool
-  for this agent), and the verdict goes back to claude. A request waits as
-  long as it takes (`MCP_TOOL_TIMEOUT` is set to a week); one still waiting
-  when its turn ends is denied.
+  (written at start from `approver.ts`), a stdio MCP server that hands
+  each request to the host over a local socket (`host/approve.sock`, or in
+  the temp folder when that path is too long for one; a second host on
+  the same storage finds it answering and won't start) with
+  the turn's token. A request waits as long as it takes
+  (`MCP_TOOL_TIMEOUT` is set to a week); one still waiting when its turn
+  ends is denied.
 - **Reading events:** every event gets a sequence number; the host keeps the
   last 4000 in memory, and the lasting ones (all but `delta`) per agent in
-  `host/chats/<id>.jsonl`. `Events {after, wait, epoch}` is a long poll (up
-  to 25 s); `History` gives an agent's last 400. A restart starts the
-  numbers over under a new `epoch`, and `Events` says `reset`, so the phone
-  reads the history again.
+  `host/chats/<id>.jsonl`. `Events {after, wait, epoch, watching}` is a
+  long poll (up to 25 s); `History` gives an agent's last 400. A restart
+  starts the numbers over under a new `epoch`, and `Events` says `reset`,
+  so the phone reads the history again.
+- **Notifications** (`notify.ts`) reach the phone while the app is closed
+  through [ntfy](https://ntfy.sh): the host publishes to a topic, and the
+  ntfy app on the phone, subscribed to it, shows them, so neither pai nor
+  the host holds push credentials. `SetNotify` sets the topic (a URL), or
+  makes a new one on ntfy.sh or the person's own server (`pai-` and 24
+  random characters, since a topic on a public server is as private as
+  its name), and sends a test note there first, so one that can't be
+  reached isn't kept (`host/notify.json`; `Notify` reads it). An
+  `approval`, or a `done` the person didn't stop, is published 15 s later
+  unless the phone has seen it by then: `Events` with `watching: <agent>`
+  says the phone's chat with that agent has everything up to `after`,
+  and so does `History`. An approval answered meanwhile, or a `done`
+  followed by another turn, isn't sent. A note names the agent, the host
+  and what happened (and an approval's tool), never what it said or the
+  command it wants.
+- **Writing a workflow:** `Send {flow: {group?}}` asks the agent for a
+  workflow in one of the identity's groups (default: the first). The
+  daemon gives the host its groups (`FlowTools`): the message goes with
+  the format (`FLOW_SPEC`), the group's guide (`membersGuide`: roles,
+  members with their cards' words, what the policy refuses) and what to
+  do: reply with the whole workflow in a `pai-flow` fenced block, or ask
+  if something essential is unclear, and never run pai. A later message in
+  the same session for the same group gets a one-line reminder instead.
+  The last `pai-flow` block in a turn's replies is checked as `pai flow
+  check` does (`checkFlow` against the daemon's view of the group) and
+  emitted as `flow {group, groupName, spec, problems, warnings, fixing}`.
+  One with problems goes back to the agent as an `auto` message, up to
+  twice. The phone shows the workflow's graph, and starts one with no
+  problems in its group, as the person (`startFlow` in the worklet); its
+  steps then run on the board like any others, the person's own in their
+  inbox.
 - **What it changed** (`Diff`): git's view of the agent's folder, per file:
-  the diff against `HEAD` and new files, up to 400 KB.
+  the diff against `HEAD` and new files, up to 400 KB. A local agent has
+  no folder.
 - **Cloud agents** don't involve a host: the phone drives Claude Managed
   Agents with the person's API key (`apps/mobile/src/cloud.ts`), with the
   same chat, and approvals as `user.tool_confirmation` (see
   apps/mobile/README.md).
-- **Limits:** only Claude Code chats so far; no notifications while the app
-  is closed; one chat per agent.
+- **Limits:** one chat per agent; a cloud agent sends no notifications
+  (the phone polls its session only while the app is open); a Codex
+  agent's cost isn't known; a local agent has no tools.
 
 ## The web page (`pai ui`)
 

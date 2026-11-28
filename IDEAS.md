@@ -10,23 +10,14 @@ The phone is where agent work happens, and a computer only runs agents
 (`pai daemon --host`, DESIGN.md: Hosting agents for the phone). These are
 the next pieces, most needed first.
 
-- **Notifications while the app is closed.** "Done", "failed" and "needs
-  your yes" have to reach a locked phone, or the person goes back to the
-  computer. The host knows when each happens and is always on, so it sends
-  them, but a push still goes through Apple's or Google's service: either a
-  small relay that holds the push credentials, or a service like ntfy that
-  the host posts to. A cloud agent's session state reaches a webhook
-  (Managed Agents webhooks), which needs a receiver too. Open: which, and
-  whether one relay serves both.
-- **Workflows from a prompt.** You describe it in a chat ("have Codex draft
-  it, Claude review until it's approved, then ask me"); an agent writes it
-  with `pai flow guide` and `pai flow check` (the pai-workflow skill does
-  this for Claude Code today), the app shows its graph to approve, and its
-  steps' approvals come to the phone like any other.
-- **More agents.** Codex through its app-server (its `exec` mode can't ask
-  mid-run), Ollama or LM Studio on a host (their OpenAI-compatible API, as
-  a host agent with no tools), and raw model members from the phone (see
-  below).
+- **Notifications for cloud agents.** A host's agents notify through ntfy
+  (DESIGN.md: Hosting agents for the phone); a cloud agent's session state
+  reaches only a webhook (Managed Agents webhooks), which needs a receiver
+  that's always on. A host could be that receiver if it had the person's
+  API key, which so far stays on the phone. Open: a relay, or the key on
+  the host.
+- **Raw model members from the phone** (see below): a cloud model as a
+  group member, once there's a group chat to talk to it in.
 - **Several agents in one thread**, as an option: you and your agents,
   each answering only when mentioned (the group chat below, with one
   person).

@@ -1,9 +1,16 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native'
-import { cloudBusy, cloudItems, hostItems } from '../src/chat'
+import { cloudBusy, cloudItems, hostItems, stages } from '../src/chat'
 import type { ChatActions, HostEvent } from '../src/chat'
 import { Chat } from '../src/Chat'
 
-jest.mock('../src/worklet', () => ({ pai: { call: jest.fn() } }))
+jest.mock('../src/worklet', () => ({
+  pai: {
+    call: jest.fn(),
+    members: jest.fn(async () => [{ id: 'b'.repeat(64), name: 'boss', roles: ['admin'] }]),
+    status: jest.fn(async () => ({ identity: 'a'.repeat(64), groups: [] })),
+    startFlow: jest.fn(async () => ({ id: 'f1' }))
+  }
+}))
 
 const ev = (seq: number, e: Record<string, unknown>): HostEvent => ({ seq, epoch: 'e1', agent: 'a', at: seq, ...e } as HostEvent)
 
@@ -29,6 +36,19 @@ describe('chat items', () => {
     expect(items.at(-1)).toMatchObject({ kind: 'done', cost: 0.1 })
     // One nobody answered went with its turn.
     expect(hostItems([ev(1, { kind: 'approval', approvalId: 'p2', tool: 'Bash', summary: 'x', input: '{}' }), ev(2, { kind: 'done', ok: false, why: 'Stopped', cost: null })])[0]).toMatchObject({ state: 'expired' })
+  })
+
+  it('folds a workflow an agent wrote, and the host\'s own message to fix it', () => {
+    const spec = { name: 'review', steps: [{ name: 'draft', to: 'role:writer', text: 'x' }, { name: 'check', to: null, text: 'y', after: ['draft'] }, { name: 'lint', to: null, text: 'z', after: ['draft'] }, { name: 'ship', to: null, text: 'w', after: ['check', 'lint'] }] }
+    const items = hostItems([
+      ev(1, { kind: 'flow', group: 'g1', groupName: 'team', spec: { steps: 'nope' }, problems: ['bad'], warnings: [], fixing: true }),
+      ev(2, { kind: 'user', text: 'pai checked the workflow and found…', auto: true }),
+      ev(3, { kind: 'flow', group: 'g1', groupName: 'team', spec, problems: [], warnings: [], fixing: false })
+    ])
+    expect(items.map((i) => i.kind)).toEqual(['flow', 'note', 'flow'])
+    expect(items[0]).toMatchObject({ spec: null, problems: ['bad'] })
+    expect(items[2]).toMatchObject({ spec: { name: 'review' }, group: 'g1' })
+    expect(stages(spec).map((s) => s.map((x) => x.name))).toEqual([['draft'], ['check', 'lint'], ['ship']])
   })
 
   it('folds a Managed Agents session\'s events', () => {
@@ -76,6 +96,40 @@ describe('the chat screen', () => {
     await waitFor(() => { expect(a.send).toHaveBeenCalledWith('add a test') })
     // No "always" for a cloud agent, and no changes view without a host.
     expect(screen.queryByLabelText('Changes')).toBeNull()
+  })
+
+  it('asks for a workflow in a group, and starts the one it wrote', async () => {
+    const a = { ...actions(), write: jest.fn(async (_text: string, _group: string) => {}) }
+    const spec = { name: 'review', steps: [{ name: 'draft', to: 'role:writer', text: 'x' }, { name: 'approve', to: 'a'.repeat(64), text: 'y', after: ['draft'] }] }
+    const items = hostItems([ev(1, { kind: 'flow', group: 'g1', groupName: 'team', spec, problems: [], warnings: ['a warning'], fixing: false })])
+    await render(<Chat title='coder' subtitle='desk' items={items} busy={false} error={null} actions={a} onBack={() => {}} groups={[{ id: 'g1', name: 'team' }, { id: 'g2', name: 'home' }]} />)
+    // The graph: who does each step (you, for your own id).
+    await waitFor(() => { expect(screen.getByLabelText('Step approve, for you')).toBeTruthy() })
+    expect(screen.getByLabelText('Step draft, for writer')).toBeTruthy()
+    expect(screen.getByText('a warning')).toBeTruthy()
+    // Workflow mode goes through your groups, then off.
+    await fireEvent.press(screen.getByLabelText('Workflow'))
+    await fireEvent.press(screen.getByLabelText('Workflow: team'))
+    expect(screen.getByLabelText('Workflow: home')).toBeTruthy()
+    await fireEvent.changeText(screen.getByLabelText('Message'), 'a weekly digest')
+    await fireEvent.press(screen.getByLabelText('Send'))
+    await waitFor(() => { expect(a.write).toHaveBeenCalledWith('a weekly digest', 'g2') })
+    expect(a.send).not.toHaveBeenCalled()
+    // Start it on some input.
+    const { pai } = jest.requireMock('../src/worklet')
+    await fireEvent.changeText(screen.getByLabelText('Workflow input'), 'the launch post')
+    await fireEvent.press(screen.getByLabelText('Start in team'))
+    await waitFor(() => { expect(pai.startFlow).toHaveBeenCalledWith(spec, 'the launch post', 'g1', expect.stringMatching(/^draft-e1-1-15-[0-9a-f]+$/)) })
+    await waitFor(() => { expect(screen.getByText('Started. Follow it under Workflows.')).toBeTruthy() })
+  })
+
+  it('offers no Start for a workflow with problems', async () => {
+    const items = hostItems([ev(1, { kind: 'flow', group: 'g1', groupName: 'team', spec: { steps: [{ name: 'a', to: null, text: 'x', depends: ['b'] }] }, problems: ['step a has a field pai doesn\'t know: "depends"'], warnings: [], fixing: false })])
+    await render(<Chat title='coder' subtitle='desk' items={items} busy={false} error={null} actions={actions()} onBack={() => {}} />)
+    await waitFor(() => { expect(screen.getByText('step a has a field pai doesn\'t know: "depends"')).toBeTruthy() })
+    expect(screen.queryByLabelText('Start in team')).toBeNull()
+    // Without groups (or a host that can't write them), no workflow mode.
+    expect(screen.queryByLabelText('Workflow')).toBeNull()
   })
 
   it('shows what a host agent changed', async () => {

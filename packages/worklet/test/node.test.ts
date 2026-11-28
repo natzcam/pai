@@ -122,6 +122,11 @@ describe('PhoneNode', () => {
       await waitFor(async () => (await again.flows()).some((f) => f.id === first.id), 20_000)
       const rerun = await again.rerun(first.id, 'two')
       expect(rerun).toMatchObject({ name: 'ask', input: 'two' })
+      // And one an agent wrote, started from the phone in its group.
+      const written = await again.startFlow({ name: 'written', steps: [{ name: 'check', to: boss.identity.self, text: 'Check {{input}}' }] }, 'three', 'team')
+      expect(written).toMatchObject({ name: 'written', input: 'three', group: 'team', state: 'running' })
+      await expect(again.startFlow({ steps: [{ name: 'check', to: null, text: 'x', depends: ['a'] }] } as never, 'x')).rejects.toThrow(/doesn't know: "depends"/)
+      await expect(again.startFlow({ steps: [] }, ' ')).rejects.toThrow(/needs input/)
 
       // Leaving: removed from the identity (the admin's device confirms),
       // and its data gone.

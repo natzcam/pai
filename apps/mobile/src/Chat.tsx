@@ -1,12 +1,14 @@
 // A chat with one agent: what you said, what it said and did (each tool
 // call, folded), what it asks your permission for, and, for an agent on
-// one of your computers, what it changed there.
+// one of your computers, what it changed there and the workflows it
+// writes for your groups.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
 import type { ChatActions, ChatItem } from './chat'
 import type { Diff } from './hosts'
+import { FlowDraft } from './FlowDraft'
 import { Body, Button, Chip, Field, Note, Row, Small, useTheme } from './ui'
 
 export interface ChatProps {
@@ -21,14 +23,25 @@ export interface ChatProps {
   diff?: () => Promise<Diff>
   // "Always allow" is a host agent's (a cloud agent's policy is set when it's made).
   canAlways?: boolean
+  // The groups it can write a workflow for (with actions.write).
+  groups?: Array<{ id: string, name: string }>
 }
 
-export function Chat ({ title, subtitle, items, busy, error, actions, onBack, diff, canAlways }: ChatProps): ReactNode {
+export function Chat ({ title, subtitle, items, busy, error, actions, onBack, diff, canAlways, groups }: ChatProps): ReactNode {
   const t = useTheme()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [showDiff, setShowDiff] = useState(false)
+  // The group a message asks for a workflow in, or null: a plain message.
+  const [writing, setWriting] = useState<{ id: string, name: string } | null>(null)
+  const canWrite = actions.write !== undefined && (groups?.length ?? 0) > 0
+  // Off, then each group in turn.
+  const nextWriting = (): void => {
+    const all = groups ?? []
+    const at = writing === null ? -1 : all.findIndex((g) => g.id === writing.id)
+    setWriting(all[at + 1] ?? null)
+  }
   const scroll = useRef<ScrollViewInstance>(null)
   const waiting = items.filter((i) => i.kind === 'approval' && i.state === 'waiting').length
 
@@ -47,7 +60,7 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
     const said = text.trim()
     if (!said) return
     setSending(true)
-    await act(async () => { await actions.send(said); setText('') })
+    await act(async () => { await (writing !== null && actions.write ? actions.write(said, writing.id) : actions.send(said)); setText('') })
     setSending(false)
   }
 
@@ -70,12 +83,14 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
         {failed !== null && <Note color={t.danger}>{failed}</Note>}
       </ScrollView>
       <View style={[styles.composer, { borderColor: t.line, backgroundColor: t.card }]}>
-        <Field value={text} onChangeText={setText} placeholder={busy ? 'It’s working: stop it, or wait' : 'Message'} multiline accessibilityLabel='Message' style={styles.input} editable={!busy} />
+        {writing !== null && <Small color={t.accent}>Writing a workflow for {writing.name}: say what it should do, who does each part, and what you approve.</Small>}
+        <Field value={text} onChangeText={setText} placeholder={busy ? 'It’s working: stop it, or wait' : writing !== null ? 'Describe the workflow' : 'Message'} multiline accessibilityLabel='Message' style={styles.input} editable={!busy} />
         <Row>
           {busy
             ? <Button kind='danger' label='Stop' onPress={() => { void act(actions.stop) }} />
             : <Button label='Send' busy={sending} disabled={text.trim() === ''} onPress={() => { void send() }} />}
           {!busy && items.length > 0 && <Button kind='plain' label='New chat' onPress={() => { void act(actions.newChat) }} />}
+          {!busy && canWrite && <Button kind='plain' label={writing === null ? 'Workflow' : `Workflow: ${writing.name}`} onPress={nextWriting} />}
         </Row>
       </View>
     </KeyboardAvoidingView>
@@ -123,6 +138,8 @@ function Item ({ item, canAlways, onAnswer }: { item: ChatItem, canAlways: boole
       return <Small color={item.ok ? t.muted : t.danger}>{item.ok ? `Done${item.cost !== null ? ` · $${item.cost.toFixed(2)}` : ''}` : `Stopped: ${item.why ?? 'it failed'}`}</Small>
     case 'note':
       return <Small>{item.text}</Small>
+    case 'flow':
+      return <FlowDraft item={item} />
   }
 }
 

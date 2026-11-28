@@ -3,12 +3,15 @@
 Your coding agents, from your phone: peer to peer, no servers in between
 
 pai puts agent work on your phone. Install the daemon on a computer, and
-from the app you start Claude Code agents there, in the folder you pick,
-chat with them, watch each tool call, say yes or no to what they ask
-permission for, and read what they changed. With no computer on, a cloud
-agent runs in Anthropic's cloud on your API key, in the same app. Phone
-and computer reach each other directly over Holepunch, even behind home
-routers, as devices of one identity: yours.
+from the app you start Claude Code or Codex agents there, in the folder you
+pick, or chat with a local model (Ollama, LM Studio). You watch each tool
+call, say yes or no to what they ask permission for, and read what they
+changed. When one needs you while the app is closed, a notification says
+so (through ntfy). Describe a workflow in a chat and an agent writes it,
+checked by pai; you see its graph and start it from the phone. With no
+computer on, a cloud agent runs in Anthropic's cloud on your API key, in
+the same app. Phone and computer reach each other directly over
+Holepunch, even behind home routers, as devices of one identity: yours.
 
 ```sh
 pai init --name me                 # on your computer, once
@@ -317,9 +320,10 @@ gateway to other agents
          [--answer-within <s>]
                               a run that asks a question gives up after this
                               many seconds without an answer (default a day)
-         [--host]             also host coding agents for this identity's
-                              phone: it starts, configures and talks to them,
-                              and approves what they do (Claude Code so far)
+         [--host]             also host agents for this identity's phone: it
+                              starts, configures and talks to them, and
+                              approves what they do (Claude Code, Codex, and
+                              local models through Ollama or LM Studio)
          [--root <dir>]       a folder the host's agents may work in (more
                               than one: repeat; default: this folder)
          [--claude-config <dir>]
@@ -1037,6 +1041,12 @@ Its `pai-workflow` skill reads `pai flow guide`, writes the file, runs
 `pai flow check` until it passes, shows you `pai flow show`, and starts or
 schedules the workflow only when you say so. Run Claude in the agent's
 folder (the one with `pai.json`), or tell it where that is.
+
+**From the phone:** in an agent's chat, tap Workflow (it cycles through
+your groups) and describe it. The host gives the agent the format and the
+group's members, checks what it writes as `pai flow check` does, and sends
+the problems back to it to fix; the chat shows the workflow's steps as a
+graph, and Start runs it in that group, as you.
 
 **Other agents:** add this to the project's `AGENTS.md` (or whatever file
 your agent reads):

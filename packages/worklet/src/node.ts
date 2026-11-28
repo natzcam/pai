@@ -345,11 +345,21 @@ export class PhoneNode extends EventEmitter {
     return await g.startFlow(spec, input)
   }
 
+  // Starts a workflow (one an agent wrote, say) on `input`, in `group` (a
+  // name or id; default the first group).
+  // With `key`, a repeat of the same start is that run again (the group's
+  // keyed starts), so a draft tapped twice runs once.
+  async startFlow (spec: FlowSpec, input: string, group?: string, key?: string): Promise<InGroup<FlowView>> {
+    if (typeof input !== 'string' || input.trim() === '') throw new Error('A workflow needs input')
+    if (typeof spec !== 'object' || spec === null || Array.isArray(spec)) throw new Error('A workflow is { name?, steps }')
+    const g = this.#need().group(group)
+    return { ...await g.startFlow(spec, input, key === undefined ? {} : { key }), group: g.name }
+  }
+
   async cancelFlow (id: string): Promise<void> {
     await (await this.#groupOfFlow(id)).cancelFlow(jobId(id))
   }
 
-  // The OS is about to pause the app, or has resumed it.
   // This identity's devices that host agents (pai daemon --host), connected
   // now: each one's device key, its name in the identity, and what it says
   // of itself (pai/host/Info). A device that doesn't host is left out.
@@ -374,6 +384,7 @@ export class PhoneNode extends EventEmitter {
     return await this.#need().requestOwn(device, `${HOST_PREFIX}${method}`, params ?? {})
   }
 
+  // The OS is about to pause the app, or has resumed it.
   async suspend (): Promise<void> {
     this.#suspended = true
     await this.#pai?.suspend()

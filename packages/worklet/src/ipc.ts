@@ -40,6 +40,7 @@ const METHODS: Record<string, (node: PhoneNode, p: Params) => Promise<unknown> |
   flows: async (n) => await n.flows(),
   flow: async (n, p) => await n.flow(p.id as string),
   rerun: async (n, p) => await n.rerun(p.from as string, p.input as string),
+  startFlow: async (n, p) => await n.startFlow(p.spec as never, p.input as string, typeof p.group === 'string' ? p.group : undefined, typeof p.key === 'string' ? p.key : undefined),
   cancelFlow: async (n, p) => { await n.cancelFlow(p.id as string); return null },
   hosts: async (n) => await n.hosts(),
   host: async (n, p) => await n.host(p.device as string, p.method as string, p.params),

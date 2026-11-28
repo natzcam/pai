@@ -11,18 +11,24 @@ export interface HostInfo {
   epoch: string
   roots: string[]
   harnesses: Array<{ name: string, installed: boolean, chat: boolean }>
+  // Whether its agents can write workflows for your groups.
+  flows?: boolean
 }
 
 export interface Host { device: string, name: string | null, info: HostInfo }
 
 export type AgentMode = 'ask' | 'edits' | 'read'
+// Claude Code, Codex, or a local model (Ollama, LM Studio) with no tools.
+export type Harness = 'claude' | 'codex' | 'local'
 
 export interface HostAgent {
   id: string
   name: string
-  harness: string
+  harness: Harness
   model: string | null
   cwd: string
+  // A local agent's server.
+  url: string | null
   instructions: string | null
   mode: AgentMode
   allowed: string[]
@@ -42,10 +48,19 @@ export async function call<T> (device: string, method: string, params: object = 
 
 export const agents = async (device: string): Promise<HostAgent[]> => (await call<{ agents: HostAgent[] }>(device, 'Agents')).agents
 export const folders = async (device: string, path?: string): Promise<{ path: string | null, parent: string | null, dirs: string[] }> => await call(device, 'Folders', path === undefined ? {} : { path })
-export const createAgent = async (device: string, a: { name: string, cwd: string, model?: string, instructions?: string, mode: AgentMode }): Promise<HostAgent> => await call(device, 'CreateAgent', a)
+export const createAgent = async (device: string, a: { name: string, harness: Harness, cwd?: string, url?: string, model?: string, instructions?: string, mode: AgentMode }): Promise<HostAgent> => await call(device, 'CreateAgent', a)
 export const updateAgent = async (device: string, id: string, change: Partial<Omit<HostAgent, 'id' | 'busy' | 'waiting'>>): Promise<HostAgent> => await call(device, 'UpdateAgent', { id, ...change })
 export const deleteAgent = async (device: string, id: string): Promise<void> => { await call(device, 'DeleteAgent', { id }) }
 export const diff = async (device: string, agent: string): Promise<Diff> => await call(device, 'Diff', { agent })
+
+export interface LocalServer { name: string, url: string, up: boolean, models: string[] }
+// The local model servers up on the host (and `url`'s), with their models.
+export const models = async (device: string, url?: string): Promise<LocalServer[]> => (await call<{ servers: LocalServer[] }>(device, 'Models', url ? { url } : {}, 20_000)).servers
+
+// Where the host's notifications go (an ntfy topic), if anywhere. Setting
+// one sends a test notification there first.
+export const notifyUrl = async (device: string): Promise<string | null> => (await call<{ url: string | null }>(device, 'Notify')).url
+export const setNotify = async (device: string, to: { url: string | null } | { server?: string }): Promise<string | null> => (await call<{ url: string | null }>(device, 'SetNotify', to, 30_000)).url
 
 // A host agent's chat: its history, then its events as they come (a long
 // poll on the host), while the screen is open.
@@ -71,7 +86,9 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
       while (alive.current) {
         try {
           if (epoch === undefined) await reload()
-          const res = await call<{ epoch: string, seq: number, reset: boolean, events: HostEvent[] }>(device, 'Events', { after: seq, wait: 25_000, ...(epoch ? { epoch } : {}) }, 45_000)
+          // Reading on from `seq` tells the host this chat has seen it all
+          // (what it hasn't, it notifies about).
+          const res = await call<{ epoch: string, seq: number, reset: boolean, events: HostEvent[] }>(device, 'Events', { after: seq, wait: 25_000, watching: agent, ...(epoch ? { epoch } : {}) }, 45_000)
           if (!alive.current) return
           if (res.reset) { epoch = undefined; continue }
           const mine = res.events.filter((e) => e.agent === agent && e.seq > seq)
@@ -99,7 +116,8 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
     send: useCallback(async (text: string) => { await call(device, 'Send', { agent, text }) }, [device, agent]),
     stop: useCallback(async () => { await call(device, 'Stop', { agent }) }, [device, agent]),
     approve: useCallback(async (id: string, allow: boolean, always?: boolean) => { await call(device, 'Approve', { approvalId: id, allow, always: always === true }) }, [device]),
-    newChat: useCallback(async () => { await call(device, 'NewChat', { agent }) }, [device, agent])
+    newChat: useCallback(async () => { await call(device, 'NewChat', { agent }) }, [device, agent]),
+    write: useCallback(async (text: string, group: string) => { await call(device, 'Send', { agent, text, flow: { group } }) }, [device, agent])
   }
   return { items, busy, error, actions }
 }
