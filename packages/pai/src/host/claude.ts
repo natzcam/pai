@@ -47,6 +47,8 @@ export async function claudeTurn (ctx: TurnContext): Promise<TurnResult> {
       for (const b of e.message.content) {
         if (b?.type !== 'tool_use' || typeof b.id !== 'string' || tools.has(b.id)) continue
         tools.add(b.id)
+        // What it said before the call comes before it.
+        flush()
         ctx.emit({ kind: 'tool', toolId: b.id, name: String(b.name ?? 'tool'), summary: summarize(b.name, b.input), input: clip(JSON.stringify(b.input ?? {}, null, 2)) })
       }
     } else if (e?.type === 'user' && Array.isArray(e.message?.content)) {

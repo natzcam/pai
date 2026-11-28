@@ -32,19 +32,6 @@ describe('the worklet\'s node:crypto', () => {
     }
   })
 
-  it('signs and verifies Ed25519 as Node does', () => {
-    const { publicKey, privateKey } = node.generateKeyPairSync('ed25519')
-    const jwk = privateKey.export({ format: 'jwk' }) as { kty: string, crv: string, x: string, d: string }
-    const data = Buffer.from('join me')
-    const sig = shim.sign(null, data, shim.createPrivateKey({ key: jwk, format: 'jwk' }))
-    expect(sig).toEqual(node.sign(null, data, privateKey)) // Ed25519 is deterministic
-    const pub = shim.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, format: 'jwk' })
-    expect(shim.verify(null, data, pub, sig)).toBe(true)
-    expect(node.verify(null, data, publicKey, sig)).toBe(true)
-    expect(shim.verify(null, Buffer.from('other'), pub, sig)).toBe(false)
-    expect(() => shim.createPrivateKey({ key: { ...jwk, x: b64(Buffer.alloc(32)) }, format: 'jwk' })).toThrow(/public key/)
-  })
-
   it('makes random bytes, UUIDs, and compares in constant time', () => {
     expect(shim.randomBytes(32)).toHaveLength(32)
     expect(shim.randomBytes(32)).not.toEqual(shim.randomBytes(32))

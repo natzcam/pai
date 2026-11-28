@@ -72,6 +72,7 @@ export class PhoneNode extends EventEmitter {
   // carry on after it.
   #generation = 0
   #suspended = false
+  #joining = false
 
   constructor (opts: PhoneNodeOptions) {
     super()
@@ -109,12 +110,22 @@ export class PhoneNode extends EventEmitter {
   // for the app to keep (they're nowhere else).
   async join (code: string, name: string, opts: { signal?: AbortSignal } = {}): Promise<{ status: Status, secrets: PhoneSecrets, startError?: string }> {
     if (this.#secrets !== null) throw new Error('This phone already joined an identity')
+    if (this.#joining) throw new Error('This phone is already joining: wait for it to finish')
     if (typeof code !== 'string' || code.trim() === '') throw new Error('A device invite code is needed (make one with `pai device invite`)')
     if (typeof name !== 'string' || name.trim() === '') throw new Error('A name for this phone is needed')
     // No keys, so any data here is from a join that didn't finish (the
     // app was killed before keeping them), or a phone that left: start clean.
-    await rm(this.storage, { recursive: true, force: true })
-    await mkdir(this.storage, { recursive: true })
+    this.#joining = true
+    try {
+      await rm(this.storage, { recursive: true, force: true })
+      await mkdir(this.storage, { recursive: true })
+      return await this.#join(code, name, opts)
+    } finally {
+      this.#joining = false
+    }
+  }
+
+  async #join (code: string, name: string, opts: { signal?: AbortSignal }): Promise<{ status: Status, secrets: PhoneSecrets, startError?: string }> {
     const keyPair = HyperDHT.keyPair()
     const named = name.trim().slice(0, 200)
     const keys = await joinDevice({

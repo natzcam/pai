@@ -170,35 +170,6 @@ declare module 'autobase' {
   }
 }
 
-declare module 'blind-pairing' {
-  interface Invite {
-    id: Uint8Array
-    invite: Uint8Array
-    publicKey: Uint8Array
-    discoveryKey: Uint8Array
-    expires: number
-    additional: unknown
-  }
-  interface Candidate {
-    readonly inviteId: Uint8Array
-    readonly userData: Uint8Array
-    open (publicKey: Uint8Array): void
-    confirm (result: { key: Uint8Array, encryptionKey?: Uint8Array, additional?: unknown }): void
-    deny (opts?: { status?: number }): void
-  }
-  interface Member { flushed (): Promise<void>, close (): Promise<void> }
-  interface CandidateHandle { pairing: Promise<unknown>, paired: boolean, close (): Promise<void> }
-  export default class BlindPairing {
-    constructor (swarm: unknown, opts?: { poll?: number })
-    static createInvite (key: Uint8Array, opts?: { expires?: number, data?: Uint8Array }): Invite
-    static decodeInvite (invite: Uint8Array): { discoveryKey: Uint8Array, expires: number, seed: Uint8Array }
-    static createRequest (invite: Uint8Array, userData: Uint8Array): { inviteId: Uint8Array }
-    addMember (opts: { discoveryKey: Uint8Array, onadd: (candidate: Candidate) => Promise<void> | void }): Member
-    addCandidate (opts: { invite: Uint8Array, userData: Uint8Array, onadd: (result: { key: Uint8Array, encryptionKey?: Uint8Array, data?: Uint8Array | null }) => Promise<void> | void }): CandidateHandle
-    close (): Promise<void>
-  }
-}
-
 declare module 'autobase/lib/fast-forward.js' {
   export default class FastForward {
     constructor (base: unknown, key: Uint8Array, opts?: { force?: boolean, length?: number, minimum?: number, timeout?: number })

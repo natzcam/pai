@@ -61,7 +61,11 @@ describe('a device of an identity', () => {
     const { code } = await desk.inviteDevice()
     const other = await tempdir('again')
     await joinDevice({ storage: other, keyPair: HyperDHT.keyPair(), code, bootstrap: bootstrap(), timeout: 20_000 })
-    await expect(joinDevice({ storage: await tempdir('third'), keyPair: HyperDHT.keyPair(), code, bootstrap: bootstrap(), timeout: 3000 })).rejects.toThrow(/answered/)
+    await expect(joinDevice({ storage: await tempdir('third'), keyPair: HyperDHT.keyPair(), code, bootstrap: bootstrap(), timeout: 3000 })).rejects.toThrow(/answered|turned that code down/)
+    // A code nobody made: nobody answers it.
+    await expect(joinDevice({ storage: await tempdir('fourth'), keyPair: HyperDHT.keyPair(), code: '0000-0000-0000-0000-0000', bootstrap: bootstrap(), timeout: 3000 })).rejects.toThrow(/answered/)
+    await expect(joinDevice({ storage: await tempdir('fifth'), keyPair: HyperDHT.keyPair(), code: 'not a code' })).rejects.toThrow(/not a pai pairing code/)
+    expect(code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/)
   }, 90_000)
 
   it('lets in only devices its identity lists', async () => {

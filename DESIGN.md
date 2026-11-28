@@ -49,11 +49,21 @@ devices hold.
   indexer), since Autobase stalls on indexers that never write. A removed
   device's writer is retired and can't come back with that writer.
   Checks use the latest view, so nothing waits for signing.
-- **Joining:** `inviteDevice` makes a one-use blind-pairing invite
-  (default a day). The new device (`joinDevice`) sends its Noise key and
-  its writer in the identity's base, signed over the invite id; the
-  inviting device appends `device.add` and answers with the base's key
-  and the secret. The code is spent once a real redemption reaches it.
+- **Joining** (`pairing.ts`): `inviteDevice` makes a pairing code, 95
+  random bits and a check character as 20 Crockford base32 characters
+  (`7KQ2-…`; case, dashes, O and I/L don't matter; a mistyped character
+  is caught at once), used once and lapsing after a day. Both sides
+  derive a DHT topic and a key from it (HKDF). The inviting device
+  listens on the topic; the new device (`joinDevice`) connects on a swarm
+  of its own, with the key pair it will use, and each side sends a MAC
+  over the connection's handshake hash and its own key, so only devices
+  that know the code get past it, and it can't be relayed. The new device
+  sends its writer in the identity's base and its name; the inviting
+  device spends the code, appends `device.add` (refusing a device listed
+  or removed before), and answers with the base's key and the secret; a
+  code it no longer has is turned down at once. The new device gives up
+  after 5 minutes. The topic is public on the DHT, which is why the code
+  has 95 random bits: past guessing from the topic, not only online.
 - **Leaving:** a device removes itself and waits until the removal has
   gone out to another device (`leave`), so it holds once the device's
   data is gone; with no other device reachable it changes nothing.
@@ -201,8 +211,9 @@ and comes back with it.
 
 ```
 packages/pai/src/
-  node.ts               Pai: a device of an identity (connections, admission, services, invites)
-  identity.ts           making and joining an identity; invite codes
+  node.ts               Pai: a device of an identity (connections, admission, services, pairing codes)
+  identity.ts           making and joining an identity
+  pairing.ts            pairing codes: making one, and both sides of using it
   devices/              the identity's Autobase: its devices and signers
   protocol/             the pai/v1 channel, JSON-RPC envelopes, the RPC endpoint
   host/host.ts          the agents a computer hosts: chats, events, approvals, diffs, pushes

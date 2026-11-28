@@ -116,9 +116,6 @@ importers:
       autobase:
         specifier: ^7.28.2
         version: 7.28.2(bare-buffer@3.7.3)(bare-url@2.5.8)
-      blind-pairing:
-        specifier: ^2.3.1
-        version: 2.3.1(bare-buffer@3.7.3)
       compact-encoding:
         specifier: ^3.5.2
         version: 3.7.1
@@ -174,9 +171,6 @@ importers:
       bare-path:
         specifier: ^3.1.2
         version: 3.1.3
-      blind-pairing:
-        specifier: ^2.3.1
-        version: 2.3.1(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8)
       compact-encoding:
         specifier: ^3.5.2
         version: 3.7.1
@@ -2513,12 +2507,6 @@ packages:
 
   bits-to-bytes@1.3.0:
     resolution: {integrity: sha512-OJoHTpFXS9bXHBCekGTByf3MqM8CGblBDIduKQeeVVeiU9dDWywSSirXIBYGgg3d1zbVuvnMa1vD4r6PA0kOKg==}
-
-  blind-pairing-core@2.10.1:
-    resolution: {integrity: sha512-CD16k4iFJdrSruNUJOB12jRPGHlWR43CJQ9ss4lRkg44f+YCmrrkmCGUbg2hLnxdPkulkix56fjiNIYMRMe19Q==}
-
-  blind-pairing@2.3.1:
-    resolution: {integrity: sha512-E678Mi6n07Yc8iRtgwzQLmk9EgHmYHBRzKDxpkdkS+Sh476RQ88iv75cvRkPp62rd7nsrP4lqku8uU9EeKGLiA==}
 
   blind-relay@1.6.1:
     resolution: {integrity: sha512-38YmKCl/m9NcTkwueBbcGIt9Zx3IT/Q9Nsluu6C5Gur6PqfE0zWPhPwCzia1hri/g0ICYxrqkgLtEaoWD5WeSQ==}
@@ -7618,58 +7606,6 @@ snapshots:
     transitivePeerDependencies:
       - react-native-b4a
 
-  blind-pairing-core@2.10.1(bare-buffer@3.7.3)(bare-url@2.5.8):
-    dependencies:
-      b4a: 1.9.0
-      bare-events: 2.9.2
-      bogon: 1.3.0
-      compact-encoding: 3.7.1
-      hypercore-crypto: 3.7.0(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8)
-      sodium-universal: 5.0.1(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8)
-      tiny-buffer-map: 1.1.1
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-url
-      - react-native-b4a
-      - sodium-javascript
-
-  blind-pairing@2.3.1(bare-buffer@3.7.3):
-    dependencies:
-      b4a: 1.9.0
-      blind-pairing-core: 2.10.1(bare-buffer@3.7.3)(bare-url@2.5.8)
-      debounceify: 1.1.0
-      hypercore-crypto: 3.7.0(bare-buffer@3.7.3)
-      is-options: 1.0.2
-      ready-resource: 1.2.0
-      safety-catch: 1.0.3
-      xache: 1.3.0
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-url
-      - react-native-b4a
-      - sodium-javascript
-
-  blind-pairing@2.3.1(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8):
-    dependencies:
-      b4a: 1.9.0
-      blind-pairing-core: 2.10.1(bare-buffer@3.7.3)(bare-url@2.5.8)
-      debounceify: 1.1.0
-      hypercore-crypto: 3.7.0(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8)
-      is-options: 1.0.2
-      ready-resource: 1.2.0
-      safety-catch: 1.0.3
-      xache: 1.3.0
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-url
-      - react-native-b4a
-      - sodium-javascript
-
   blind-relay@1.6.1(bare-buffer@3.7.3)(bare-url@2.5.8):
     dependencies:
       b4a: 1.9.0
@@ -8514,19 +8450,6 @@ snapshots:
     transitivePeerDependencies:
       - bare-abort-controller
       - react-native-b4a
-
-  hypercore-crypto@3.7.0(bare-buffer@3.7.3):
-    dependencies:
-      b4a: 1.9.0
-      compact-encoding: 3.7.1
-      sodium-universal: 5.0.1(bare-buffer@3.7.3)
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-url
-      - react-native-b4a
-      - sodium-javascript
 
   hypercore-crypto@3.7.0(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8):
     dependencies:
@@ -10450,18 +10373,6 @@ snapshots:
 
   slugify@1.6.9: {}
 
-  sodium-native@5.2.2(bare-buffer@3.7.3):
-    dependencies:
-      bare-assert: 1.3.0(bare-buffer@3.7.3)(bare-events@2.9.2)
-      require-addon: 1.3.0(bare-url@2.5.8)
-      which-runtime: 1.4.0
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-url
-      - react-native-b4a
-
   sodium-native@5.2.2(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8):
     dependencies:
       bare-assert: 1.3.0(bare-buffer@3.7.3)(bare-events@2.9.2)
@@ -10485,16 +10396,6 @@ snapshots:
       - bare-url
       - react-native-b4a
       - sodium-javascript
-
-  sodium-universal@5.0.1(bare-buffer@3.7.3):
-    dependencies:
-      sodium-native: 5.2.2(bare-buffer@3.7.3)
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-url
-      - react-native-b4a
 
   sodium-universal@5.0.1(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8):
     dependencies:

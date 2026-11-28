@@ -3,8 +3,7 @@ dist
 coverage
 *.log
 .pai-data
-examples/**/.pai
-examples/**/.pai-*
-examples/**/pai.json
+# A device's pai folder (PAI_HOME), if one is ever made here: keys.
+.pai/
 .claude/worktrees/
 .turbo

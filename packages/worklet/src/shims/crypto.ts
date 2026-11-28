@@ -4,8 +4,8 @@
 // tested under Node against the real thing (test/crypto.test.ts).
 //
 // Covered: SHA-256 hashes and HMACs, HKDF-SHA256, random bytes and UUIDs,
-// constant-time compare, and Ed25519 keys given as JWKs with sign/verify.
-// Not covered: ciphers (nothing on the phone uses them).
+// and constant-time compare. Not covered: signatures and ciphers
+// (nothing on the phone uses them).
 
 import sodium from 'sodium-universal'
 
@@ -110,51 +110,10 @@ export function timingSafeEqual (a: Uint8Array, b: Uint8Array): boolean {
   return sodium.sodium_memcmp(a, b)
 }
 
-// Ed25519 keys, as pai gives them: JWKs (OKP, Ed25519).
-interface Jwk { kty: string, crv: string, x: string, d?: string }
-export class KeyObject {
-  constructor (readonly type: 'private' | 'public', readonly raw: Buffer) {}
-}
-
-function okp (opts: { key: Jwk, format: string }): Jwk {
-  const { key, format } = opts
-  if (format !== 'jwk' || key.kty !== 'OKP' || key.crv !== 'Ed25519') throw new Error('Only Ed25519 keys given as JWKs are available here')
-  return key
-}
-
-export function createPrivateKey (opts: { key: Jwk, format: string }): KeyObject {
-  const key = okp(opts)
-  if (key.d === undefined) throw new Error('A private key needs d')
-  const seed = Buffer.from(key.d, 'base64url')
-  const pk = Buffer.alloc(32)
-  const sk = Buffer.alloc(64)
-  sodium.crypto_sign_seed_keypair(pk, sk, seed)
-  if (!pk.equals(Buffer.from(key.x, 'base64url'))) throw new Error('The JWK\'s x is not the public key of its d')
-  return new KeyObject('private', sk)
-}
-
-export function createPublicKey (opts: { key: Jwk, format: string }): KeyObject {
-  const raw = Buffer.from(okp(opts).x, 'base64url')
-  if (raw.byteLength !== 32) throw new Error('An Ed25519 public key is 32 bytes')
-  return new KeyObject('public', raw)
-}
-
-export function sign (algorithm: null | undefined, data: Uint8Array, key: KeyObject): Buffer {
-  if (algorithm != null || key.type !== 'private') throw new Error('sign: Ed25519 with a private key only')
-  const sig = Buffer.alloc(64)
-  sodium.crypto_sign_detached(sig, data, key.raw)
-  return sig
-}
-
-export function verify (algorithm: null | undefined, data: Uint8Array, key: KeyObject, signature: Uint8Array): boolean {
-  if (algorithm != null || key.type !== 'public') throw new Error('verify: Ed25519 with a public key only')
-  return signature.byteLength === 64 && sodium.crypto_sign_verify_detached(signature, data, key.raw)
-}
-
 function unavailable (name: string): never {
   throw new Error(`${name} is not available in pai's mobile worklet`)
 }
 export function createCipheriv (): never { return unavailable('createCipheriv') }
 export function createDecipheriv (): never { return unavailable('createDecipheriv') }
 
-export default { createHash, createHmac, hkdfSync, randomBytes, randomUUID, timingSafeEqual, createPrivateKey, createPublicKey, sign, verify, createCipheriv, createDecipheriv, KeyObject }
+export default { createHash, createHmac, hkdfSync, randomBytes, randomUUID, timingSafeEqual, createCipheriv, createDecipheriv }

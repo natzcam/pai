@@ -10,15 +10,16 @@
 import { EventEmitter } from 'node:events'
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto'
 import type { EventEmitter as Emitter } from 'node:events'
-import BlindPairing from 'blind-pairing'
 import Corestore from 'corestore'
 import type { BootstrapNode } from 'hyperdht'
 import Hyperswarm from 'hyperswarm'
 import { DeviceBase } from './devices/base.js'
 import type { DeviceRecord } from './devices/state.js'
 import { PaiRpcError } from './errors.js'
-import { inviteCode, readNewDevice, storeDir } from './identity.js'
+import { storeDir } from './identity.js'
 import type { IdentityKeys } from './identity.js'
+import { newToken, readToken, servePairing } from './pairing.js'
+import type { Pairing, Request } from './pairing.js'
 import { PAI_VERSION, createChannel } from './protocol/channel.js'
 import type { Channel } from './protocol/channel.js'
 import { ErrorCodes } from './protocol/jsonrpc.js'
@@ -70,11 +71,9 @@ export class Pai extends EventEmitter {
   #store: Corestore | null = null
   #own: DeviceBase | null = null
   #swarm: Hyperswarm | null = null
-  #pairing: BlindPairing | null = null
-  #member: { close (): Promise<void> } | null = null
-  // Device invites made here, by invite id: in memory only (a restart
-  // drops them), answered while this device runs.
-  #invites = new Map<string, { publicKey: Uint8Array, expires: number, additional: unknown }>()
+  // Pairing codes out from here, by their topic (hex): in memory only (a
+  // restart drops them), answered while this device runs.
+  #pairings = new Map<string, { pairing: Pairing, timer: NodeJS.Timeout }>()
   // Every connection that proved the identity, and those let in, by device.
   #links = new Set<Link>()
   #peers = new Map<string, Link>()
@@ -164,21 +163,44 @@ export class Pai extends EventEmitter {
     return await rpc.request<R>(method, params)
   }
 
-  // A one-use code that adds another device to this identity, answered by
-  // this device while it runs.
+  // A one-use pairing code that adds another device to this identity
+  // (pairing.ts), answered by this device while it runs.
   async inviteDevice (opts: { expiresIn?: number } = {}): Promise<{ code: string, expires: number }> {
     const own = this.#need()
     if (!own.writable) throw new Error('This device is not a writer of its identity yet (still syncing?)')
-    const expires = Date.now() + (opts.expiresIn ?? DEFAULT_INVITE_TTL)
-    for (const [id, inv] of this.#invites) if (inv.expires <= Date.now()) this.#invites.delete(id)
-    const created = BlindPairing.createInvite(own.key, { expires })
-    this.#invites.set(hex(created.id), { publicKey: created.publicKey, expires, additional: created.additional })
-    this.#pairing ??= new BlindPairing(this.#swarm!, { poll: 5000 })
-    this.#member ??= this.#pairing.addMember({
-      discoveryKey: own.base.discoveryKey,
-      onadd: async (candidate) => { await this.#onNewDevice(candidate) }
-    })
-    return { code: inviteCode(created.invite), expires }
+    const ttl = Math.min(opts.expiresIn ?? DEFAULT_INVITE_TTL, 2 ** 31 - 1)
+    const expires = Date.now() + ttl
+    const pairing = readToken(newToken())
+    const topic = pairing.topic.toString('hex')
+    const timer = setTimeout(() => { this.#spend(topic) }, ttl)
+    timer.unref()
+    this.#pairings.set(topic, { pairing, timer })
+    this.#swarm!.join(pairing.topic, { server: true, client: false })
+    await this.#swarm!.flush()
+    return { code: pairing.token, expires }
+  }
+
+  #spend (topic: string): void {
+    const p = this.#pairings.get(topic)
+    if (!p) return
+    clearTimeout(p.timer)
+    this.#pairings.delete(topic)
+    this.#swarm?.leave(p.pairing.topic).catch(() => {})
+  }
+
+  // A new device that proved a pairing code: added, and told the identity.
+  async #pair (pairing: Pairing, req: Request): Promise<{ identity: Uint8Array, secret: Uint8Array }> {
+    const own = this.#need()
+    const topic = pairing.topic.toString('hex')
+    if (!this.#pairings.has(topic)) throw new Error('That code was already used, or it lapsed')
+    // Used once a device proves it, whatever follows.
+    this.#spend(topic)
+    if (!isId(req.writer)) throw new Error('The request names no writer')
+    // A device listed (or removed) before can't come in again this way.
+    if (own.hasDevice(req.device) !== 'pending') throw new Error('That device was in this identity before: join from a fresh install')
+    await own.append({ type: 'device.add', device: req.device, writer: req.writer, ...(req.name ? { name: req.name } : {}) })
+    if (own.state.devices.find((d) => d.device === req.device)?.writer !== req.writer) throw new Error('This identity couldn\'t add that device')
+    return { identity: own.key, secret: this.#opts.keys.secret }
   }
 
   // Takes another device out of this identity.
@@ -249,8 +271,8 @@ export class Pai extends EventEmitter {
     for (const link of this.#links) link.rpc.close()
     this.#links.clear()
     this.#peers.clear()
-    await this.#member?.close().catch(() => {})
-    await this.#pairing?.close().catch(() => {})
+    for (const p of this.#pairings.values()) clearTimeout(p.timer)
+    this.#pairings.clear()
     await this.#swarm?.destroy().catch(() => {})
     await this.#own?.close().catch(() => {})
     await this.#store?.close().catch(() => {})
@@ -263,6 +285,8 @@ export class Pai extends EventEmitter {
   async #onConnection (conn: any): Promise<void> {
     conn.on('error', () => {})
     if ((await conn.opened) === false || this.#closed) return
+    // A new device with a pairing code comes in on its topic.
+    if (this.#pairings.size > 0) servePairing(conn, () => new Map([...this.#pairings].map(([t, p]) => [t, p.pairing])), async (pairing, req) => await this.#pair(pairing, req))
     const device = hex(conn.remotePublicKey)
     // Checking its proof; then syncing until the identity's base says
     // whether it's one of its devices; then let in; or done.
@@ -369,30 +393,6 @@ export class Pai extends EventEmitter {
     // This device signs its identity's base once it can write there.
     this.#own.hello().catch(() => {})
     this.emit('change')
-  }
-
-  async #onNewDevice (candidate: { inviteId: Uint8Array, userData: Uint8Array, open (k: Uint8Array): void, confirm (r: { key: Uint8Array, encryptionKey: Uint8Array, additional?: unknown }): void, deny (opts?: { status?: number }): void }): Promise<void> {
-    const own = this.#need()
-    const inviteId = hex(candidate.inviteId)
-    const invite = this.#invites.get(inviteId)
-    if (!invite || invite.expires <= Date.now()) return
-    candidate.open(invite.publicKey)
-    const who = readNewDevice(candidate.inviteId, candidate.userData)
-    if (who === null) return
-    // The code is spent once a real redemption reaches it, whatever follows.
-    this.#invites.delete(inviteId)
-    // A device already listed (or removed before) can't come in again
-    // this way: its old writer is retired.
-    if (own.hasDevice(who.device) !== 'pending') return candidate.deny()
-    const name = typeof who.name === 'string' ? who.name.slice(0, 200) : undefined
-    try {
-      await own.append({ type: 'device.add', device: who.device, writer: who.identityWriter, ...(name ? { name } : {}) })
-    } catch {
-      return candidate.deny()
-    }
-    const listed = own.state.devices.find((d) => d.device === who.device)
-    if (listed?.writer !== who.identityWriter) return candidate.deny()
-    candidate.confirm({ key: own.key, encryptionKey: Buffer.from(this.#opts.keys.secret), additional: invite.additional })
   }
 
   #need (): DeviceBase {

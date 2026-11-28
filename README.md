@@ -62,8 +62,8 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
 2. **Run it:** `pai daemon --root <dir>` (repeat `--root` for more folders;
    default the folder you're in). The agents may work only in those
    folders. Keep it running: the agents run here.
-3. **Add your phone:** `pai device invite` prints a one-use code; in the
-   app, Join with it. Another computer joins the same way, with
+3. **Add your phone:** `pai device invite` prints a pairing code (like
+   `7KQ2-9XHM-…`, one use, good for a day); in the app, Join with it. Another computer joins the same way, with
    `pai init --device <code>`.
 4. **In the app:** Agents lists each of your computers that's running, with
    its agents. New agent makes one: where it runs, what runs it, its folder

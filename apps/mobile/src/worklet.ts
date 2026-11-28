@@ -79,7 +79,7 @@ class Pai {
 
   // A call pai never answers (a request it couldn't read) fails after
   // `timeout`; a join waits on the network, so it gets longer.
-  async call<T> (method: string, params: object = {}, timeout = method === 'join' || method === 'init' ? 5 * 60_000 : 60_000): Promise<T> {
+  async call<T> (method: string, params: object = {}, timeout = method === 'join' || method === 'init' ? 6 * 60_000 : 60_000): Promise<T> {
     if (!this.#worklet) throw new Error('pai has not started')
     const id = this.#next++
     return await new Promise<T>((resolve, reject) => {

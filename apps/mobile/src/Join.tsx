@@ -43,7 +43,7 @@ export function Join ({ onJoined }: { onJoined: (status: Status) => void }): Rea
         <Card>
           <Text style={[styles.step, { color: t.text }]}>2. Join as a device of yours</Text>
           <Field value={name} onChangeText={setName} placeholder='This phone’s name' autoCapitalize='none' accessibilityLabel='Phone name' />
-          <Field value={code} onChangeText={setCode} placeholder='Device invite code' autoCapitalize='none' autoCorrect={false} multiline accessibilityLabel='Invite code' style={{ minHeight: 72 }} />
+          <Field value={code} onChangeText={setCode} placeholder='Pairing code (7KQ2-…)' autoCapitalize='characters' autoCorrect={false} accessibilityLabel='Invite code' />
           <View style={styles.row}>
             <Button kind='plain' label='Paste' onPress={() => { Clipboard.getStringAsync().then((s) => { setCode(s.trim()) }, () => {}) }} />
             <Button label={busy ? 'Looking for your device…' : 'Join'} busy={busy} disabled={code.trim() === '' || name.trim() === ''} onPress={() => { join().catch(() => {}) }} />

@@ -17,7 +17,6 @@
     "bare-fs": "^4.8.1",
     "bare-os": "^3.9.4",
     "bare-path": "^3.1.2",
-    "blind-pairing": "^2.3.1",
     "compact-encoding": "^3.5.2",
     "corestore": "^7.16.1",
     "hyperbee": "^2.27.3",
