@@ -10,11 +10,12 @@ import { Inbox, waiting } from './Inbox'
 import type { Names } from './Inbox'
 import { Flows, Jobs } from './Board'
 import { Device } from './Device'
+import { Agents } from './Agents'
 import { Lock } from './Lock'
 import { Button, DARK, LIGHT, Note, Small, ThemeContext, useTheme } from './ui'
 import { forgetSecrets } from './secrets'
 
-type Tab = 'inbox' | 'jobs' | 'flows' | 'device'
+type Tab = 'agents' | 'inbox' | 'jobs' | 'flows' | 'device'
 
 export default function App (): ReactNode {
   const theme = useColorScheme() === 'dark' ? DARK : LIGHT
@@ -68,7 +69,7 @@ function Root (): ReactNode {
 
 function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) => void }): ReactNode {
   const t = useTheme()
-  const [tab, setTab] = useState<Tab>('inbox')
+  const [tab, setTab] = useState<Tab>('agents')
   const [inbox, setInbox] = useState<InboxData | null>(null)
   const [jobs, setJobs] = useState<Job[] | null>(null)
   const [flows, setFlows] = useState<FlowSummary[] | null>(null)
@@ -120,18 +121,21 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
   }, [members, status.identity, status.groups])
 
   const count = waiting(inbox)
+  // With no groups (just you and your devices), there's nothing to sync.
+  const syncing = !status.writable && status.groups.length > 0
 
   return (
     <View style={{ flex: 1 }}>
       <View style={[styles.header, { borderColor: t.line }]}>
         <View style={{ flex: 1 }}>
           <Text style={[styles.name, { color: t.text }]}>{members.find((m) => m.id === status.identity)?.name ?? status.name}</Text>
-          <Small>on {status.name ?? 'this phone'} · {status.roles.filter((r) => r !== 'member').join(', ') || 'member'} · {status.groups.length === 1 ? `${status.members} in the group` : `${status.groups.length} groups`}</Small>
+          <Small>on {status.name ?? 'this phone'} · {status.roles.filter((r) => r !== 'member').join(', ') || 'member'} · {status.groups.length === 0 ? 'no groups' : status.groups.length === 1 ? `${status.members} in the group` : `${status.groups.length} groups`}</Small>
         </View>
-        <View style={[styles.dot, { backgroundColor: !status.writable || status.peers === 0 ? t.warn : t.ok }]} />
-        <Small>{!status.writable ? 'syncing' : status.peers === 0 ? 'connecting…' : `${status.peers} connected`}</Small>
+        <View style={[styles.dot, { backgroundColor: syncing || status.peers === 0 ? t.warn : t.ok }]} />
+        <Small>{syncing ? 'syncing' : status.peers === 0 ? 'connecting…' : `${status.peers} connected`}</Small>
       </View>
-      <ScrollView
+      {tab === 'agents' && <View style={{ flex: 1 }}>{status.problem !== null && <Note color={t.danger}>{status.problem}</Note>}<Agents /></View>}
+      {tab !== 'agents' && <ScrollView
         contentContainerStyle={styles.page}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}
         keyboardShouldPersistTaps='handled'
@@ -148,8 +152,9 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
         {tab === 'jobs' && <Jobs jobs={jobs} names={names} members={members} me={status.identity} after={soon} />}
         {tab === 'flows' && <Flows flows={flows} names={names} me={status.identity} after={soon} />}
         {tab === 'device' && <Device status={status} members={members} onLeft={onLeft} />}
-      </ScrollView>
+      </ScrollView>}
       <SafeAreaView edges={['bottom']} style={[styles.tabs, { borderColor: t.line, backgroundColor: t.card }]}>
+        <TabButton label='Agents' active={tab === 'agents'} onPress={() => { setTab('agents') }} />
         <TabButton label='Inbox' badge={count} active={tab === 'inbox'} onPress={() => { setTab('inbox') }} />
         <TabButton label='Jobs' active={tab === 'jobs'} onPress={() => { setTab('jobs') }} />
         <TabButton label='Workflows' active={tab === 'flows'} onPress={() => { setTab('flows') }} />

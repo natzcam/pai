@@ -4,6 +4,37 @@ Ideas that aren't built and aren't promised. Each one says why it's worth doing,
 how it would fit what pai already has, and what's still open. When an idea is
 built, its design moves into [DESIGN.md](./DESIGN.md) and leaves this file.
 
+## Agent work on the phone: what comes next
+
+The phone is where agent work happens, and a computer only runs agents
+(`pai daemon --host`, DESIGN.md: Hosting agents for the phone). These are
+the next pieces, most needed first.
+
+- **Notifications while the app is closed.** "Done", "failed" and "needs
+  your yes" have to reach a locked phone, or the person goes back to the
+  computer. The host knows when each happens and is always on, so it sends
+  them, but a push still goes through Apple's or Google's service: either a
+  small relay that holds the push credentials, or a service like ntfy that
+  the host posts to. A cloud agent's session state reaches a webhook
+  (Managed Agents webhooks), which needs a receiver too. Open: which, and
+  whether one relay serves both.
+- **Workflows from a prompt.** You describe it in a chat ("have Codex draft
+  it, Claude review until it's approved, then ask me"); an agent writes it
+  with `pai flow guide` and `pai flow check` (the pai-workflow skill does
+  this for Claude Code today), the app shows its graph to approve, and its
+  steps' approvals come to the phone like any other.
+- **More agents.** Codex through its app-server (its `exec` mode can't ask
+  mid-run), Ollama or LM Studio on a host (their OpenAI-compatible API, as
+  a host agent with no tools), and raw model members from the phone (see
+  below).
+- **Several agents in one thread**, as an option: you and your agents,
+  each answering only when mentioned (the group chat below, with one
+  person).
+- **A hosted host,** as a paid tier, for people with no computer that's
+  always on: a container per person running `pai daemon --host` on their
+  own API key (Anthropic's terms don't allow running a person's Claude
+  subscription there). Cloud agents already cover much of this.
+
 ## Group chat, with raw models as cheap members
 
 **The idea.** The phone app's main screen becomes a group chat: the group's

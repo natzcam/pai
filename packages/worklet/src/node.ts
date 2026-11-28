@@ -25,6 +25,7 @@ import type { GroupMembership } from '../../pai/src/group/membership.js'
 import { isJobId, isJobTarget, partsText, specProblem } from '../../pai/src/group/jobs.js'
 import type { JobRecord, JobSpec } from '../../pai/src/group/jobs.js'
 import { loopsOf, resultMeets } from '../../pai/src/group/flows.js'
+import { HOST_METHODS, HOST_PREFIX } from '../../pai/src/host/methods.js'
 import type { FlowCondition, FlowSpec, FlowSummary, FlowView } from '../../pai/src/group/flows.js'
 
 // What the app keeps in the OS's key store: this phone's name, its device
@@ -99,6 +100,8 @@ export type PhoneInbox = { [K in keyof Inbox]: Array<InGroup<Inbox[K][number]>> 
 // How long a fresh start may go without reaching another device before
 // it's tried once more (see #watchFirstPeer).
 const FIRST_PEER_WAIT = 30_000
+// How long a device has to say it hosts agents.
+const HOST_INFO_WAIT = 8000
 
 export class PhoneNode extends EventEmitter {
   readonly dir: string
@@ -347,6 +350,30 @@ export class PhoneNode extends EventEmitter {
   }
 
   // The OS is about to pause the app, or has resumed it.
+  // This identity's devices that host agents (pai daemon --host), connected
+  // now: each one's device key, its name in the identity, and what it says
+  // of itself (pai/host/Info). A device that doesn't host is left out.
+  async hosts (): Promise<Array<{ device: string, name: string | null, info: unknown }>> {
+    const identity = this.#need()
+    const names = new Map(identity.own.state.devices.map((d) => [d.device, d.name]))
+    const found = await Promise.all(identity.ownDevices().map(async (device) => {
+      try {
+        const info = await withTimeout(identity.requestOwn(device, `${HOST_PREFIX}Info`, {}), HOST_INFO_WAIT)
+        return { device, name: names.get(device) ?? null, info }
+      } catch {
+        return null
+      }
+    }))
+    return found.filter((h): h is { device: string, name: string | null, info: unknown } => h !== null)
+  }
+
+  // One of a host's methods (pai/host/<method>), on that device.
+  async host (device: string, method: string, params: unknown): Promise<unknown> {
+    if (!(HOST_METHODS as readonly string[]).includes(method)) throw new Error(`No such host method: ${method}`)
+    if (typeof device !== 'string' || !/^[0-9a-f]{64}$/.test(device)) throw new Error('Expected a device key (64 hex characters)')
+    return await this.#need().requestOwn(device, `${HOST_PREFIX}${method}`, params ?? {})
+  }
+
   async suspend (): Promise<void> {
     this.#suspended = true
     await this.#pai?.suspend()
@@ -548,4 +575,13 @@ function hex (x: Uint8Array): string {
 function jobId (id: unknown): string {
   if (!isJobId(id)) throw new Error('Expected an id (32 hex characters)')
   return id
+}
+
+async function withTimeout<T> (promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([promise, new Promise<never>((_resolve, reject) => { timer = setTimeout(() => { reject(new Error('Timed out')) }, ms) })])
+  } finally {
+    clearTimeout(timer)
+  }
 }

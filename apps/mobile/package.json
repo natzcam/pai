@@ -15,9 +15,11 @@
     "test": "jest",
     "e2e:android": "node scripts/e2e-android.mjs",
     "eas-build-post-install": "pnpm run build:bare",
-    "clean": "rm -rf .expo worklet"
+    "clean": "rm -rf .expo worklet",
+    "e2e:agents": "node scripts/e2e-agents.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "b4a": "^1.9.0",
     "expo": "~58.0.22",
     "expo-build-properties": "~58.0.12",

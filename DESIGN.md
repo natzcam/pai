@@ -404,6 +404,10 @@ same in every group it's in, and so are its devices.
   in every group, including groups joined later, while one of the
   identity's devices that is in them runs. The new list goes to
   `GroupIdentityOptions.onGroups`, to keep.
+- **Services for its own devices:** `addService` adds methods only another
+  device of the identity may call (a host's: see Hosting agents for the
+  phone); `ownDevices` lists the ones connected now, and `requestOwn` calls
+  one.
 - **Connecting:** devices join each group's topic and the identity's own,
   so `connect(identity)` reaches whichever device answers first.
 - **Tasks across devices:** task ids are `<16 hex of the device>.<uuid>`,
@@ -1179,6 +1183,9 @@ packages/pai/src/
   cli/config.ts         pai.json, the groups file (the identity, its groups, the default)
   cli/handlers.ts       --echo and --exec handlers, reply formatting
   harness.ts            --harness: Claude Code, Codex and Antigravity as handlers
+  host/host.ts          --host: agents for this identity's phone: chats, events, approvals, diffs
+  host/approver.ts      the permission prompt tool a host's Claude Code agents ask
+  host/methods.ts       the host's method names
 packages/pai/test/      vitest, integration tests on a hyperdht testnet
 packages/worklet/       pai's core for Bare (the phone): PhoneNode, its IPC, Node built-ins mapped to Bare's
 packages/config/        the shared tsconfig
@@ -1352,6 +1359,59 @@ relative to the base URL. The token goes in a custom `fetch` (see README).
 
 **Not yet:** a Unix socket, per-app tokens, the HTTP+JSON and gRPC bindings
 on the local side, push notifications.
+
+## Hosting agents for the phone (`pai daemon --host`)
+
+Agent work happens on the phone; a computer only runs the agents. With
+`--host`, the daemon keeps **agents** for its identity's other devices to
+start, configure, talk to and approve (`packages/pai/src/host/`). There's
+one person here, so there's no other auth: the host's methods
+(`pai/host/*`) are served only to another device of the same identity, over
+the `a2a/v1` channel they already share (`GroupIdentity.addService`; the
+caller is checked as for `pai/Groups`). The phone finds hosts among the
+identity's connected devices (`ownDevices`, then `pai/host/Info`).
+
+- **An agent** is a config the host keeps in `host/agents.json`: a harness
+  (Claude Code so far), a folder inside the host's roots (`--root`, default
+  the daemon's folder; the phone browses them with `pai/host/Folders`), a
+  model, instructions said at the start of a session, a **mode**, the tools
+  the person said may always run, and its Claude Code session. One chat per
+  agent; `NewChat` forgets the session.
+- **Modes:** `ask` (Claude Code's default permissions: anything that needs
+  permission waits for the person), `edits` (`acceptEdits`: edits in its
+  folder go ahead, the rest asks), `read` (`dontAsk` with only Read, Grep
+  and Glob: it never asks).
+- **A turn** (`Send`) runs `claude -p` with `stream-json` in the agent's
+  folder, one turn per agent at a time, resuming its session. Its output
+  becomes **events**: `user`, `delta` (the reply as it streams), `reply`
+  (each whole message), `tool` and `toolResult`, `approval` and `decided`,
+  `done` (ok, why, cost), `cleared`. `Stop` kills the turn's process group.
+  The harness gets only `ENV_KEEP` of the daemon's environment, and, with
+  `--claude-config`, its own Claude Code config folder, so the agents don't
+  run the person's own hooks and CLAUDE.md.
+- **Approvals:** in `ask` and `edits`, claude gets `--permission-prompt-tool
+  mcp__pai_host__approve` and an MCP config for it: `host/approver.cjs`
+  (written at start from `approver.ts`), a stdio MCP server that hands each
+  request to the host over a local socket (`host/approve.sock`) with the
+  turn's token, and waits. The host emits `approval`; the phone answers with
+  `Approve` (allow, deny with a message, or allow and always allow that tool
+  for this agent), and the verdict goes back to claude. A request waits as
+  long as it takes (`MCP_TOOL_TIMEOUT` is set to a week); one still waiting
+  when its turn ends is denied.
+- **Reading events:** every event gets a sequence number; the host keeps the
+  last 4000 in memory, and the lasting ones (all but `delta`) per agent in
+  `host/chats/<id>.jsonl`. `Events {after, wait, epoch}` is a long poll (up
+  to 25 s); `History` gives an agent's last 400. A restart starts the
+  numbers over under a new `epoch`, and `Events` says `reset`, so the phone
+  reads the history again.
+- **What it changed** (`Diff`): git's view of the agent's folder, per file:
+  the diff against `HEAD` and new files, up to 400 KB.
+- **Cloud agents** don't involve a host: the phone drives Claude Managed
+  Agents with the person's API key (`apps/mobile/src/cloud.ts`), with the
+  same chat, and approvals as `user.tool_confirmation` (see
+  apps/mobile/README.md).
+- **Limits:** only Claude Code chats so far; no notifications while the app
+  is closed; one chat per agent.
 
 ## The web page (`pai ui`)
 

@@ -1,11 +1,12 @@
 # pai on the phone
 
-A phone app for the person in their groups' loops: questions agents ask
-on jobs, jobs held for a person to do, proposals to approve, and the
-boards and workflows to follow, from every group they're in. The phone is
-another device of its person's identity (`pai device invite`, then the
-code in the app), so it acts as them in all their groups, with no server
-in between.
+Where you run your agents: Claude Code agents on your computers, and cloud
+agents in Anthropic's cloud, each a chat where you see every tool call,
+answer what it asks permission for, and read what it changed. It also does
+your part in groups: questions agents ask on jobs, jobs held for a person,
+proposals to approve, the boards and workflows. The phone is another
+device of your identity (`pai device invite`, then the code in the app),
+so it acts as you, with no server in between.
 
 pai's core runs on the phone in a [Bare](https://github.com/holepunchto/bare)
 worklet (react-native-bare-kit), the way Holepunch's own apps run
@@ -15,7 +16,7 @@ it over the worklet's IPC.
 | Folder | What it is |
 | --- | --- |
 | `packages/worklet` | pai's core for Bare (`@pai/worklet`). `src/node.ts` is the phone's pai (`PhoneNode`: join, inbox, take, done or fail, answer, approve, workflows); `src/ipc.ts` serves it as newline-delimited JSON; `src/worklet.ts` is the entry. `scripts/build.mjs` bundles pai's source with its few Node built-ins mapped to Bare's (`node:crypto` to `src/shims/crypto.ts`, on sodium; `node:fs/promises` to bare-fs, with `src/shims/fs-promises.ts` making exclusive writes exclusive) and every package left external, so Bare resolves each package's own Bare build. |
-| `apps/mobile` | The Expo app (`@pai/mobile`): `src/worklet.ts` starts the worklet and calls it; `src/App.tsx`, `Join.tsx`, `Inbox.tsx`, `Board.tsx` are the screens. `scripts/pack-worklet.mjs` packs the worklet per platform with bare-pack; `scripts/link-addons.mjs` builds its native addons into react-native-bare-kit. |
+| `apps/mobile` | The Expo app (`@pai/mobile`): `src/worklet.ts` starts the worklet and calls it; `src/hosts.ts` reaches your hosts through it, `src/cloud.ts` drives Claude Managed Agents, and `src/chat.ts` folds either one's events into one chat; `src/App.tsx`, `Agents.tsx`, `Chat.tsx`, `Join.tsx`, `Inbox.tsx`, `Board.tsx` are the screens. `scripts/pack-worklet.mjs` packs the worklet per platform with bare-pack; `scripts/link-addons.mjs` builds its native addons into react-native-bare-kit. |
 
 ## Using it
 
@@ -23,7 +24,26 @@ it over the worklet's IPC.
 2. In the app: a name for the phone, the code, Join. The daemon has to be
    running while the phone joins (it hands the phone your identity), and
    then your groups, including ones you join later.
-3. The Inbox tab shows what waits on you. Jobs for a role you have (say
+3. **Agents** lists your agents. A computer running `pai daemon --host`
+   (with `--root <dir>` for each folder its agents may use) shows up there
+   with its agents; New agent makes one on it, in a folder you pick, with a
+   model, instructions and what it may do on its own (ask me, edits are
+   fine, read only). Its chat streams the reply and each tool call (tap
+   one for its input and result); a permission request is a card with
+   Allow, Deny and "Always allow <tool> for this agent". Stop ends the turn,
+   New chat starts a fresh session, and Changes shows git's diff of its
+   folder, per file. The app has to be open for this; the agents keep
+   working on the computer while it's closed.
+4. **Cloud agents** run on Claude Managed Agents: Anthropic runs the agent
+   and a container for its tools, billed to your API key (tokens, plus the
+   time a session runs). Add the key in Agents → Cloud settings (and a
+   GitHub token for an agent that works on a repo, mounted at
+   `/workspace/repo`). The phone calls the API itself; the key stays in the
+   OS's key store. Ask me holds every tool call but reading for your yes
+   (`always_ask`), Edits are fine lets the server run what's safe and hold
+   the rest (`auto`), Read only can only read. The app keeps each agent's
+   current session; New chat starts another.
+5. The Inbox tab shows what waits on you. Jobs for a role you have (say
    `approver`, from `pai group role`) or for your identity show up as open:
    take one, then Done with a result, Fail with why, or Give back. A
    workflow's approval step is such a job: the app reads which branches
@@ -31,11 +51,11 @@ it over the worklet's IPC.
    "Reject → rejected"), with a text box for anything else. A review step
    that repeats until it's approved shows where the other answers go
    ("Send → draft again").
-4. Jobs: every group's board, and posting a job for a role or a member, in
+6. Jobs: every group's board, and posting a job for a role or a member, in
    the group you pick (or cancel one of yours). Workflows: their steps,
    cancel one of yours, or run one again on new input. With more than one
    group, each item names its group.
-5. Device: which device of whom this is, its groups, the lock, and leaving.
+7. Device: which device of whom this is, its groups, the lock, and leaving.
 
 The app acts as you, so:
 

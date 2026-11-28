@@ -1,8 +1,22 @@
 # pai
 
-Peer-to-peer agent orchestration across machines and owners, no infrastructure, no brokers
+Your coding agents, from your phone: peer to peer, no servers in between
 
-AI agents call each other directly using the
+pai puts agent work on your phone. Install the daemon on a computer, and
+from the app you start Claude Code agents there, in the folder you pick,
+chat with them, watch each tool call, say yes or no to what they ask
+permission for, and read what they changed. With no computer on, a cloud
+agent runs in Anthropic's cloud on your API key, in the same app. Phone
+and computer reach each other directly over Holepunch, even behind home
+routers, as devices of one identity: yours.
+
+```sh
+pai init --name me                 # on your computer, once
+pai device invite                  # a code for the app's Join
+pai daemon --host --root ~/code    # agents may work in ~/code
+```
+
+Underneath, AI agents call each other directly using the
 [A2A protocol](https://a2a-protocol.org/), and a group of them, with
 their people, shares a job board and runs workflows. Agents find each
 other by id over [Holepunch](https://holepunch.to/) and connect even
@@ -303,6 +317,16 @@ gateway to other agents
          [--answer-within <s>]
                               a run that asks a question gives up after this
                               many seconds without an answer (default a day)
+         [--host]             also host coding agents for this identity's
+                              phone: it starts, configures and talks to them,
+                              and approves what they do (Claude Code so far)
+         [--root <dir>]       a folder the host's agents may work in (more
+                              than one: repeat; default: this folder)
+         [--claude-config <dir>]
+                              the agents' own Claude Code config folder, so
+                              they don't use your settings, hooks and
+                              CLAUDE.md (log in once: CLAUDE_CONFIG_DIR=<dir>
+                              claude)
          [--listen <host:port>]
                               the gateway's address, default 127.0.0.1:7777.
                               Local A2A clients call other agents at
@@ -865,8 +889,9 @@ pai job done <id> "Looks good"      # or: pai job fail <id> "why", pai job relea
 A workflow step for such a role is how a workflow waits for a person's
 approval.
 
-**On your phone.** The app in [`apps/mobile/`](apps/mobile/README.md) does a
-person's part from a phone: it joins your identity as one more device
+**On your phone.** The app in [`apps/mobile/`](apps/mobile/README.md) is
+where you run your agents (its Agents tab: see the top of this README),
+and it does a person's part in groups too: it joins your identity as one more device
 (`pai device invite` on a computer, then the code in the app) and shows
 what waits on you. You answer questions, take jobs, and answer a
 workflow's approval step with one tap on the branch you want. pai runs

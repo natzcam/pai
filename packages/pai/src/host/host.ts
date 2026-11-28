@@ -29,9 +29,9 @@ import { PaiRpcError } from '../errors.js'
 import { atomicWrite, readJson } from '../util/files.js'
 import { killGroup, spawnGroup } from '../util/spawn.js'
 import { APPROVER_SCRIPT, APPROVER_TOOL } from './approver.js'
+import { HOST_METHODS, HOST_PREFIX } from './methods.js'
 
-export const HOST_PREFIX = 'pai/host/'
-export const HOST_METHODS = ['Info', 'Folders', 'Agents', 'CreateAgent', 'UpdateAgent', 'DeleteAgent', 'Send', 'Stop', 'NewChat', 'History', 'Events', 'Approve', 'Diff'] as const
+export { HOST_METHODS, HOST_PREFIX }
 
 // The harnesses a host knows, and whether its agents can chat with them yet.
 const HARNESSES = [

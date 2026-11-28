@@ -41,6 +41,8 @@ const METHODS: Record<string, (node: PhoneNode, p: Params) => Promise<unknown> |
   flow: async (n, p) => await n.flow(p.id as string),
   rerun: async (n, p) => await n.rerun(p.from as string, p.input as string),
   cancelFlow: async (n, p) => { await n.cancelFlow(p.id as string); return null },
+  hosts: async (n) => await n.hosts(),
+  host: async (n, p) => await n.host(p.device as string, p.method as string, p.params),
   leave: async (n) => { await n.leave(); return n.status() },
   wipe: async (n) => { await n.wipe(); return n.status() }
 }

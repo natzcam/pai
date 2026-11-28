@@ -12,6 +12,7 @@
 // (pnpm build at the repo root). Finds elements by their text or
 // accessibility label (uiautomator), so it doesn't depend on layout.
 import { execFileSync, spawn } from 'node:child_process'
+import { PACKAGE, adb, exactly, find, sleep, step, tap, type } from './android.mjs'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -20,49 +21,7 @@ import { fileURLToPath } from 'node:url'
 const appDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
 const root = path.join(appDir, '..', '..')
 const bin = path.join(root, 'packages', 'pai', 'dist', 'bin.js')
-const adbPath = path.join(process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT ?? '', 'platform-tools', 'adb')
 const apk = process.argv.includes('--apk') ? process.argv[process.argv.indexOf('--apk') + 1] : path.join(appDir, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
-const PACKAGE = 'dev.pai.mobile'
-
-const adb = (...args) => execFileSync(adbPath, args, { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 })
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
-const step = (what) => { console.log(`- ${what}`) }
-
-// The screen's elements: text, accessibility label, and centre.
-function elements () {
-  const xml = adb('exec-out', 'uiautomator', 'dump', '/dev/tty')
-  return [...xml.matchAll(/<node [^>]*>/g)].map(([n]) => {
-    const attr = (k) => (n.match(new RegExp(`${k}="([^"]*)"`)) ?? [])[1] ?? ''
-    const [x1, y1, x2, y2] = attr('bounds').match(/\d+/g)?.map(Number) ?? [0, 0, 0, 0]
-    return { text: attr('text'), label: attr('content-desc'), x: Math.round((x1 + x2) / 2), y: Math.round((y1 + y2) / 2) }
-  })
-}
-
-async function find (match, { timeout = 60_000 } = {}) {
-  const end = Date.now() + timeout
-  for (;;) {
-    const hit = elements().find((e) => match(e.text) || match(e.label))
-    if (hit) return hit
-    if (Date.now() > end) throw new Error(`Not on screen in ${timeout / 1000}s: ${match}`)
-    await sleep(1000)
-  }
-}
-
-const exactly = (s) => Object.assign((v) => v === s, { toString: () => JSON.stringify(s) })
-const containing = (s) => Object.assign((v) => v.includes(s), { toString: () => `…${s}…` })
-
-async function tap (match, opts) {
-  const e = await find(match, opts)
-  adb('shell', 'input', 'tap', String(e.x), String(e.y))
-  await sleep(500)
-}
-
-async function type (match, text) {
-  await tap(match)
-  adb('shell', 'input', 'text', text.replace(/ /g, '%s'))
-  adb('shell', 'input', 'keyevent', '4') // the keyboard away
-  await sleep(500)
-}
 
 const work = mkdtempSync(path.join(tmpdir(), 'pai-e2e-'))
 const desk = path.join(work, 'desk')
@@ -72,8 +31,7 @@ let daemon = null
 try {
   step('a fresh identity on this computer, and its daemon')
   execFileSync('mkdir', ['-p', desk])
-  pai('init', '--name', 'desk', '--group')
-  pai('group', 'create')
+  pai('init', '--name', 'desk')
   daemon = spawn(process.execPath, [bin, 'daemon', '--listen', '127.0.0.1:0'], { cwd: desk, stdio: ['ignore', 'pipe', 'inherit'] })
   const id = await new Promise((resolve, reject) => {
     let out = ''
@@ -90,7 +48,8 @@ try {
   step('joins as a device of the identity')
   await type(exactly('Invite code'), code)
   await tap(exactly('Join'))
-  await find(exactly('Inbox'), { timeout: 180_000 })
+  await find(exactly('New agent'), { timeout: 180_000 })
+  await tap(exactly('Inbox'))
 
   step('a workflow waits on the phone\'s approval')
   const flow = path.join(work, 'flow.json')

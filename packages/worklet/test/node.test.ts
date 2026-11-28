@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { GroupMembership } from '../../pai/src/group/membership.js'
 import { GroupIdentity, createGroup, createIdentity } from '../../pai/src/identity/group.js'
+import { Host } from '../../pai/src/host/host.js'
 import { loadKeyPair } from '../../pai/src/store/key-file.js'
 import { useTestnet, waitFor } from '../../pai/test/helpers.js'
 import { PhoneNode, choicesOf } from '../src/node.js'
@@ -20,6 +21,34 @@ describe('PhoneNode', () => {
     await agent('admin', { storage, identity })
     return { identity, group: identity.group() }
   }
+
+  it('finds the identity\'s hosts and drives their agents', async () => {
+    const storage = await tempdir('desk')
+    const keyPair = await loadKeyPair(storage)
+    const keys = await createIdentity({ storage, keyPair, name: 'me' })
+    const identity = new GroupIdentity({ storage, keys, groups: [] })
+    const root = await tempdir('work')
+    const host = new Host({ storage, roots: [root], name: 'desk' })
+    await host.open()
+    identity.addService(host)
+    const phone = new PhoneNode({ dir: await tempdir('phone'), bootstrap: bootstrap(), timeout: 20_000 })
+    try {
+      await agent('desk', { storage, identity })
+      await expect(phone.hosts()).rejects.toThrow(/hasn't joined/)
+      const { code } = await identity.inviteDevice()
+      await phone.join(code, 'pocket')
+      await waitFor(async () => (await phone.hosts()).length === 1, 30_000)
+      const [found] = await phone.hosts()
+      expect(found).toMatchObject({ device: identity.device, info: { name: 'desk', roots: [expect.any(String)] } })
+      const made = await phone.host(found!.device, 'CreateAgent', { name: 'coder', cwd: root }) as { id: string }
+      expect(await phone.host(found!.device, 'Agents', {})).toMatchObject({ agents: [{ id: made.id, name: 'coder' }] })
+      await expect(phone.host(found!.device, 'Nope', {})).rejects.toThrow(/No such host method/)
+      await expect(phone.host('xyz', 'Agents', {})).rejects.toThrow(/device key/)
+    } finally {
+      await phone.close()
+      await host.close()
+    }
+  }, 90_000)
 
   it('joins an identity as a device, and does a person\'s part of jobs from there', async () => {
     const boss = await admin()
