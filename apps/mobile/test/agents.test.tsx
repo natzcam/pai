@@ -50,6 +50,23 @@ describe('chat items', () => {
   })
 })
 
+describe('approvals nobody can answer any more', () => {
+  it('a host request withdrawn is no longer waiting', () => {
+    const items = hostItems([ev(1, { kind: 'approval', approvalId: 'p1', tool: 'Bash', summary: 'x', input: '{}' }), ev(2, { kind: 'decided', approvalId: 'p1', allow: false, always: false, gone: true })])
+    expect(items[0]).toMatchObject({ state: 'expired' })
+  })
+
+  it('a cloud request left unanswered when the session moves on is no longer waiting', () => {
+    const asked = [
+      { id: 'e1', type: 'agent.tool_use', name: 'bash', input: { command: 'rm -rf build' }, evaluated_permission: 'ask' },
+      { id: 'e2', type: 'session.status_idle', stop_reason: { type: 'requires_action' } }
+    ]
+    expect(cloudItems(asked)[1]).toMatchObject({ state: 'waiting' })
+    expect(cloudItems([...asked, { id: 'e3', type: 'user.interrupt' }])[1]).toMatchObject({ state: 'expired' })
+    expect(cloudItems([...asked, { id: 'e3', type: 'session.status_idle', stop_reason: { type: 'end_turn' } }])[1]).toMatchObject({ state: 'expired' })
+  })
+})
+
 describe('the chat screen', () => {
   const actions = (): jest.Mocked<ChatActions> => ({ send: jest.fn(async (_text: string) => {}), stop: jest.fn(async () => {}), approve: jest.fn(async (_id: string, _allow: boolean, _always?: boolean) => {}), newChat: jest.fn(async () => {}) })
 

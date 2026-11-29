@@ -135,8 +135,9 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   and `never` in `read-only`. A local agent is always `read`.
 - **A turn** (`Send`) runs one at a time per agent. Its output becomes
   **events**: `user`, `delta` (the reply as it streams), `reply` (each
-  whole message), `tool` and `toolResult`, `approval` and `decided`,
-  `done` (ok, why, cost), `cleared`. `done` comes once the turn is over,
+  whole message), `tool` and `toolResult`, `approval` and `decided`
+  (with `gone` when the request was withdrawn, not answered), `done`
+  (ok, why, cost), `cleared`. `done` comes once the turn is over,
   so a `Send` right after it is taken; a new chat during a turn is
   `cleared` after that turn's `done`. `Stop` ends the turn: Claude Code
   and a local request are cut off; a Codex turn is interrupted

@@ -78,8 +78,8 @@ export function Join ({ onJoined }: { onJoined: (status: Status) => void }): Rea
             </View>
           )}
           <View style={styles.row}>
-            <Button kind='plain' icon={scanning ? 'close' : 'qr-code-scanner'} label={scanning ? 'Stop scanning' : 'Scan'} disabled={!scanning && (busy || name.trim() === '')} onPress={() => { scanning ? setScanning(false) : void scan() }} />
-            <Button kind='plain' icon='content-paste' label='Paste' onPress={() => { Clipboard.getStringAsync().then((s) => { setCode(s.trim()) }, () => {}) }} />
+            <Button kind='plain' icon={scanning ? 'close' : 'scan-outline'} label={scanning ? 'Stop scanning' : 'Scan'} disabled={!scanning && (busy || name.trim() === '')} onPress={() => { scanning ? setScanning(false) : void scan() }} />
+            <Button kind='plain' icon='clipboard-outline' label='Paste' onPress={() => { Clipboard.getStringAsync().then((s) => { setCode(s.trim()) }, () => {}) }} />
             <Button label={busy ? 'Looking for your device…' : 'Join'} busy={busy} disabled={code.trim() === '' || name.trim() === ''} onPress={() => { join().catch(() => {}) }} />
           </View>
           {busy && <Small>Finding your other device over the network. This can take a minute.</Small>}

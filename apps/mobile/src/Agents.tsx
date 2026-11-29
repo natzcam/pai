@@ -97,13 +97,8 @@ function AgentList ({ open, status, statusDot }: { open: (s: Screen) => void, st
 
   return (
     <View style={{ flex: 1 }}>
-    <Header title='Agents' subtitle={status} right={<>{statusDot}<IconButton icon='settings' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} /></>} />
+    <Header title='Agents' subtitle={status} lead={statusDot} right={<IconButton icon='settings-outline' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} />} />
     <ScrollView contentContainerStyle={styles.page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
-      <View style={{ paddingTop: space.sm }}>
-        <Row>
-          <Button icon='add' label='New agent' grow={false} onPress={() => { open({ at: 'new' }) }} />
-        </Row>
-      </View>
       {error !== null && <Note color={t.danger}>{error}</Note>}
 
       {found === null && <Small>Looking for your computers…</Small>}
@@ -121,7 +116,7 @@ function AgentList ({ open, status, statusDot }: { open: (s: Screen) => void, st
           {agents?.length === 0 && <Empty>No agents here yet.</Empty>}
           <List>
             {agents?.map((a) => (
-              <AgentRow key={a.id} name={a.name} icon={a.harness === 'local' ? 'memory' : 'terminal'} detail={a.harness === 'local' ? `local · ${a.model ?? ''}` : `${a.harness}${a.model ? ` · ${a.model}` : ''} · ${short(a.cwd)}`} busy={a.busy} waiting={a.waiting} onPress={() => { open({ at: 'host-chat', host, agent: a }) }} />
+              <AgentRow key={a.id} name={a.name} icon={a.harness === 'local' ? 'hardware-chip-outline' : a.harness === 'codex' ? 'terminal-outline' : 'sparkles-outline'} detail={a.harness === 'local' ? `Local model · ${a.model ?? ''}` : `${a.harness === 'codex' ? 'Codex' : 'Claude Code'}${a.model ? ` · ${a.model}` : ''} · ${short(a.cwd)}`} busy={a.busy} waiting={a.waiting} onPress={() => { open({ at: 'host-chat', host, agent: a }) }} />
             ))}
           </List>
         </Section>
@@ -131,26 +126,31 @@ function AgentList ({ open, status, statusDot }: { open: (s: Screen) => void, st
         {inCloud.length === 0 && <Empty>None yet. A cloud agent runs in Anthropic’s cloud on your API key, with no computer of yours on.</Empty>}
         <List>
           {inCloud.map((a) => (
-            <AgentRow key={a.id} name={a.name} icon='cloud-queue' detail={`${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`} busy={false} waiting={0} onPress={() => { open({ at: 'cloud-chat', agent: a }) }} />
+            <AgentRow key={a.id} name={a.name} icon='cloud-outline' detail={`Cloud agent · ${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`} busy={false} waiting={0} onPress={() => { open({ at: 'cloud-chat', agent: a }) }} />
           ))}
         </List>
       </Section>
+
+      <View style={{ marginTop: space.xl, flexDirection: 'row' }}>
+        <Button icon='add' label='New agent' onPress={() => { open({ at: 'new' }) }} />
+      </View>
     </ScrollView>
     </View>
   )
 }
 
-function AgentRow ({ name, icon, detail, busy, waiting, onPress }: { name: string, icon: 'terminal' | 'memory' | 'cloud-queue', detail: string, busy: boolean, waiting: number, onPress: () => void }): ReactNode {
-  const t = useTheme()
+// An agent: what runs it in its badge (a local model's plain), and a pill
+// when it needs you or is working.
+function AgentRow ({ name, icon, detail, busy, waiting, onPress }: { name: string, icon: 'sparkles-outline' | 'terminal-outline' | 'hardware-chip-outline' | 'cloud-outline', detail: string, busy: boolean, waiting: number, onPress: () => void }): ReactNode {
   return (
     <ListRow
       title={name}
       detail={detail}
       icon={icon}
-      chevron
+      iconTone={icon === 'hardware-chip-outline' ? 'plain' : 'accent'}
       onPress={onPress}
       label={`${name}${waiting > 0 ? `, ${waiting} waiting for you` : busy ? ', working' : ''}`}
-      right={waiting > 0 ? <Chip label={`${waiting} for you`} color={t.warn} /> : busy ? <Chip label='working' color={t.accent} /> : undefined}
+      right={waiting > 0 ? <Chip label={waiting === 1 ? 'Needs you' : `${waiting} for you`} tone='warn' /> : busy ? <Chip label='Working' tone='accent' /> : undefined}
     />
   )
 }
@@ -217,8 +217,8 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
       <Section title='Where it runs'>
         {list === null && <Small>Looking for your computers…</Small>}
         <Row>
-          {list?.map((h) => <Choice key={h.device} icon='computer' selected={where !== 'cloud' && where?.device === h.device} label={h.info.name || h.name || 'computer'} onPress={() => { setWhere(h); setCwd(null); setServer(null) }} />)}
-          <Choice icon='cloud-queue' selected={where === 'cloud'} label='Cloud' onPress={() => { setWhere('cloud') }} />
+          {list?.map((h) => <Choice key={h.device} icon='desktop-outline' selected={where !== 'cloud' && where?.device === h.device} label={h.info.name || h.name || 'computer'} onPress={() => { setWhere(h); setCwd(null); setServer(null) }} />)}
+          <Choice icon='cloud-outline' selected={where === 'cloud'} label='Cloud' onPress={() => { setWhere('cloud') }} />
         </Row>
       </Section>
 
@@ -279,7 +279,7 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
     <Section title='Its folder'>
       {picked !== null && !browsing && (
         <List>
-          <ListRow icon='folder' title={picked.split('/').pop() || picked} detail={picked} label={`Folder ${picked}, change`} onPress={() => { setBrowsing(true) }} right={<Small color={t.accent}>Change</Small>} />
+          <ListRow icon='folder-outline' title={picked.split('/').pop() || picked} detail={picked} label={`Folder ${picked}, change`} onPress={() => { setBrowsing(true) }} right={<Small color={t.accent}>Change</Small>} />
         </List>
       )}
       {error !== null && <Note color={t.danger}>{error}</Note>}
@@ -287,13 +287,13 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
         <>
           {at.path !== null && <Small>{at.path}</Small>}
           <List>
-            {at.path !== null && <ListRow key='..' icon='arrow-upward' title='Up' label='Up a folder' onPress={() => { at.parent === null ? go() : go(at.parent) }} />}
+            {at.path !== null && <ListRow key='..' icon='arrow-up' title='Up' label='Up a folder' onPress={() => { at.parent === null ? go() : go(at.parent) }} />}
             {at.dirs.map((d) => (
-              <ListRow key={d} icon='folder' chevron title={at.path === null ? d : d.split('/').pop() ?? d} label={`Open ${d}`} onPress={() => { go(d) }} />
+              <ListRow key={d} icon='folder-outline' chevron title={at.path === null ? d : d.split('/').pop() ?? d} label={`Open ${d}`} onPress={() => { go(d) }} />
             ))}
           </List>
           {at.dirs.length === 0 && <Empty>No folders in here.</Empty>}
-          {at.path !== null && <Row><Button icon='check' label='Use this folder' onPress={() => { onPick(at.path!); setBrowsing(false) }} /></Row>}
+          {at.path !== null && <Row><Button icon='checkmark' label='Use this folder' onPress={() => { onPick(at.path!); setBrowsing(false) }} /></Row>}
         </>
       )}
     </Section>
@@ -396,7 +396,7 @@ function ForgetCloud (): ReactNode {
   return (
     <List>
       {list.map((a) => (
-        <ListRow key={a.id} icon='cloud-queue' title={a.name} label={`Forget ${a.name}`} right={<Small color={t.danger}>Forget</Small>} onPress={() => {
+        <ListRow key={a.id} icon='cloud-outline' title={a.name} label={`Forget ${a.name}`} right={<Small color={t.danger}>Forget</Small>} onPress={() => {
           Alert.alert(`Forget ${a.name}?`, 'This phone stops listing it. Its sessions stay in your Anthropic Console.', [
             { text: 'Cancel', style: 'cancel' },
             { text: 'Forget', style: 'destructive', onPress: () => { cloud.forgetCloudAgent(a.id).then(load, () => {}) } }

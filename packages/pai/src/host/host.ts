@@ -69,7 +69,7 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'tool', toolId: string, name: string, summary: string, input: string }
   | { kind: 'toolResult', toolId: string, ok: boolean, text: string }
   | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string }
-  | { kind: 'decided', approvalId: string, allow: boolean, always: boolean }
+  | { kind: 'decided', approvalId: string, allow: boolean, always: boolean, gone?: boolean }
   | { kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { kind: 'cleared' }
 )
@@ -611,8 +611,11 @@ export class Host {
     return await new Promise<Verdict>((resolve) => {
       const approvalId = randomBytes(8).toString('hex')
       this.#pending.set(approvalId, { agent, tool, resolve })
+      // Withdrawn: the phone stops asking.
       gone?.(() => {
-        if (this.#pending.delete(approvalId)) resolve({ allow: false, message: 'The request went away' })
+        if (!this.#pending.delete(approvalId)) return
+        resolve({ allow: false, message: 'The request went away' })
+        this.#emit({ agent, kind: 'decided', approvalId, allow: false, always: false, gone: true })
       })
       this.#emit({ agent, kind: 'approval', approvalId, tool, summary: summarize(tool, input), input: clip(JSON.stringify(input ?? {}, null, 2)) })
     })

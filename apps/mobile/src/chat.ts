@@ -28,7 +28,8 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'tool', toolId: string, name: string, summary: string, input: string }
   | { kind: 'toolResult', toolId: string, ok: boolean, text: string }
   | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string }
-  | { kind: 'decided', approvalId: string, allow: boolean, always: boolean }
+  // `gone`: the request was withdrawn, not answered.
+  | { kind: 'decided', approvalId: string, allow: boolean, always: boolean, gone?: boolean }
   | { kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { kind: 'cleared' }
 )
@@ -67,7 +68,7 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
       case 'decided': {
         const at = items.findIndex((i) => i.key === `approval-${e.approvalId}`)
         const cur = items[at]
-        if (cur?.kind === 'approval') items[at] = { ...cur, state: e.allow ? 'allowed' : 'denied' }
+        if (cur?.kind === 'approval') items[at] = { ...cur, state: e.gone === true ? 'expired' : e.allow ? 'allowed' : 'denied' }
         break
       }
       case 'done': {
@@ -113,7 +114,13 @@ export function cloudItems (events: CloudEvent[]): ChatItem[] {
   const items: ChatItem[] = []
   const answered = new Map<string, boolean>()
   for (const e of events) if (e.type === 'user.tool_confirmation' && e.tool_use_id) answered.set(e.tool_use_id, e.result === 'allow')
+  // What nobody answered before the session moved on (stopped, ended, went
+  // idle for another reason) no longer waits.
+  const expire = (): void => {
+    items.forEach((i, at) => { if (i.kind === 'approval' && i.state === 'waiting') items[at] = { ...i, state: 'expired' } })
+  }
   for (const e of events) {
+    if (e.type === 'user.interrupt' || e.type === 'session.error' || e.type === 'session.status_terminated' || (e.type === 'session.status_idle' && e.stop_reason?.type !== 'requires_action')) expire()
     switch (e.type) {
       case 'user.message': items.push({ key: e.id, kind: 'user', text: textOf(e.content) }); break
       case 'agent.message': items.push({ key: e.id, kind: 'reply', text: textOf(e.content), live: false }); break

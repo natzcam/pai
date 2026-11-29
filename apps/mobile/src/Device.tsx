@@ -1,4 +1,5 @@
-// This phone: which device it is, your other devices, its lock, and leaving.
+// This phone: which device it is, your other devices, its lock, how it
+// looks, and leaving.
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Switch, Text, View } from 'react-native'
@@ -6,10 +7,18 @@ import { pai } from './worklet'
 import { lockWanted, setLockWanted } from './secrets'
 import { canLock } from './Lock'
 import type { Status } from './types'
-import { Body, Button, Card, List, ListRow, Note, Section, Small, space, type, useTheme } from './ui'
+import { Body, Button, Card, List, ListRow, Note, Section, Small, space, type, useAppearance, useTheme } from './ui'
+import type { Appearance } from './ui'
+
+const APPEARANCES: Array<{ appearance: Appearance, label: string, detail: string }> = [
+  { appearance: 'system', label: 'As the phone is set', detail: 'Light or dark with the phone' },
+  { appearance: 'light', label: 'Light', detail: '' },
+  { appearance: 'dark', label: 'Dark', detail: '' }
+]
 
 export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status) => void }): ReactNode {
   const t = useTheme()
+  const { appearance, setAppearance } = useAppearance()
   const [lock, setLock] = useState<boolean | null>(null)
   const [lockable, setLockable] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
@@ -60,7 +69,7 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
           {status.devices.map((d) => (
             <ListRow
               key={d.device}
-              icon={d.device === status.device ? 'smartphone' : 'devices'}
+              icon={d.device === status.device ? 'phone-portrait-outline' : 'laptop-outline'}
               title={`${d.name ?? 'device'}${d.device === status.device ? ' (this phone)' : ''}`}
               detail={`${d.device === status.device ? 'here' : d.connected ? 'connected' : 'not connected now'} · ${d.device.slice(0, 8)}…`}
               right={d.device !== status.device && <View accessibilityLabel={d.connected ? 'connected' : 'not connected'} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: d.connected ? t.ok : t.line }} />}
@@ -85,10 +94,18 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
         </Card>
       </Section>
 
+      <Section title='Appearance'>
+        <List>
+          {APPEARANCES.map((a) => (
+            <ListRow key={a.appearance} title={a.label} detail={a.detail} selected={appearance === a.appearance} onPress={() => { setAppearance(a.appearance) }} />
+          ))}
+        </List>
+      </Section>
+
       <Section title='Leave'>
         <Card>
           <Small>Stop using this phone as you: it’s removed from your identity, and its keys and data are deleted.</Small>
-          <Button kind='danger' icon='logout' label='Leave this identity' busy={busy === 'leave'} onPress={leave} />
+          <Button kind='danger' icon='log-out-outline' label='Leave this identity' busy={busy === 'leave'} onPress={leave} />
           {error !== null && (
             <>
               <Note color={t.danger}>{error}</Note>

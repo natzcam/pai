@@ -1,18 +1,18 @@
 // The app's look: a light and a dark palette, the scales every size comes
-// from, and the few pieces every screen is made of. Each piece follows its
-// platform: Material on Android, iOS's own conventions on iOS (SF-style
-// icons, a centered title with a ‹ Back button, checkmarks for a choice,
-// 44 pt targets, an edge swipe for back).
+// from, and the few pieces every screen is made of. It's pai's own, the
+// same on Android and iOS: warm neutrals and one green, rounded grouped
+// surfaces, line icons, round buttons. Only how back is asked for follows
+// the platform (Android's back key, iOS's edge swipe).
 import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { ActivityIndicator, BackHandler, KeyboardAvoidingView, PanResponder, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import type { TextInputProps, TextStyle, ViewInstance, ViewStyle } from 'react-native'
+import type { ColorSchemeName, TextInputProps, TextStyle, ViewInstance, ViewStyle } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 
 export const IOS = Platform.OS === 'ios'
 
 export interface Theme {
+  dark: boolean
   bg: string
   card: string
   text: string
@@ -20,85 +20,61 @@ export interface Theme {
   line: string
   accent: string
   onAccent: string
-  // A light wash of the accent: what's picked, the current tab.
+  // A light wash of the accent: what's picked, an icon's badge.
   accentSoft: string
   // A row while a finger is on it.
   pressed: string
   danger: string
   ok: string
   warn: string
+  // What needs the person: a soft fill and the text on it.
+  warnSoft: string
+  onWarnSoft: string
   field: string
 }
 
-export const LIGHT: Theme = { bg: '#F4F2EE', card: '#FFFFFF', text: '#1C1B19', muted: '#6E6A63', line: '#E3DFD8', accent: '#2F5D50', onAccent: '#FFFFFF', accentSoft: '#DCE8E3', pressed: '#ECE9E3', danger: '#B3261E', ok: '#2E7D4F', warn: '#A86B00', field: '#F8F7F4' }
-export const DARK: Theme = { bg: '#121211', card: '#1D1C1A', text: '#EDEAE4', muted: '#A39E95', line: '#2E2C29', accent: '#7FC4AE', onAccent: '#0F1F1A', accentSoft: '#22362F', pressed: '#2A2826', danger: '#F2B8B5', ok: '#8FD3A8', warn: '#F0C060', field: '#171615' }
+export const LIGHT: Theme = { dark: false, bg: '#F4F2EE', card: '#FFFFFF', text: '#1C1B19', muted: '#6E6A63', line: '#E3DFD8', accent: '#2F5D50', onAccent: '#FFFFFF', accentSoft: '#DCE8E3', pressed: '#ECE9E3', danger: '#B3261E', ok: '#2E7D4F', warn: '#A86B00', warnSoft: '#FBEBC8', onWarnSoft: '#7A4D00', field: '#FFFFFF' }
+export const DARK: Theme = { dark: true, bg: '#121211', card: '#1D1C1A', text: '#EDEAE4', muted: '#A39E95', line: '#2E2C29', accent: '#7FC4AE', onAccent: '#0F1F1A', accentSoft: '#22362F', pressed: '#2A2826', danger: '#F2B8B5', ok: '#8FD3A8', warn: '#F0C060', warnSoft: '#3A2E12', onWarnSoft: '#F5D58A', field: '#1D1C1A' }
 
 export const ThemeContext = createContext<Theme>(LIGHT)
 export const useTheme = (): Theme => useContext(ThemeContext)
 
+// Light, dark, or as the phone is set; This phone changes it.
+export type Appearance = 'system' | 'light' | 'dark'
+export const AppearanceContext = createContext<{ appearance: Appearance, setAppearance: (a: Appearance) => void }>({ appearance: 'system', setAppearance: () => {} })
+export const useAppearance = (): { appearance: Appearance, setAppearance: (a: Appearance) => void } => useContext(AppearanceContext)
+
+// The theme: as the phone is set, unless This phone says light or dark.
+export function themeFor (appearance: Appearance, scheme: ColorSchemeName | null | undefined): Theme {
+  return (appearance === 'system' ? scheme === 'dark' : appearance === 'dark') ? DARK : LIGHT
+}
+
 // Spacing on a 4-point grid: rows < groups < sections.
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const
-export const radius = { sm: 8, md: 12, lg: 16, full: 999 } as const
-// Touch targets are at least this tall (48dp on Android, 44pt on iOS).
-export const TOUCH = IOS ? 44 : 48
+export const radius = { sm: 8, md: 12, lg: 16, xl: 20, full: 999 } as const
+// Touch targets are at least this tall (48dp, above iOS's 44pt too).
+export const TOUCH = 48
 
-// A fixed-width face: iOS has no font named monospace.
+// A fixed-width face: each platform names its own.
 export const MONO = IOS ? 'Menlo' : 'monospace'
 
 export const type = {
-  title: { fontSize: 26, fontWeight: '700', letterSpacing: -0.3 },
-  heading: { fontSize: 20, fontWeight: '700' },
+  title: { fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6 },
+  heading: { fontSize: 17, fontWeight: '600' },
   headline: { fontSize: 16, fontWeight: '600' },
-  body: { fontSize: 15, lineHeight: 21 },
+  body: { fontSize: 15, lineHeight: 22 },
   label: { fontSize: 14, fontWeight: '600' },
   caption: { fontSize: 13, lineHeight: 18 },
   overline: { fontSize: 12, fontWeight: '600', letterSpacing: 0.8 },
   mono: { fontFamily: MONO, fontSize: 13, lineHeight: 18 }
 } as const satisfies Record<string, TextStyle>
 
-// Icons are named as Material's; on iOS each is its Ionicons (SF-style)
-// counterpart.
-export type IconName = ComponentProps<typeof MaterialIcons>['name']
-type IosIcon = ComponentProps<typeof Ionicons>['name']
-
-const IOS_ICONS: Partial<Record<IconName, IosIcon>> = {
-  'add': 'add',
-  'add-comment': 'create-outline',
-  'arrow-back': 'chevron-back',
-  'arrow-upward': 'arrow-up',
-  'block': 'ban-outline',
-  'check': 'checkmark',
-  'check-circle': 'checkmark-circle',
-  'chevron-right': 'chevron-forward',
-  'close': 'close',
-  'cloud-queue': 'cloud-outline',
-  'computer': 'desktop-outline',
-  'content-paste': 'clipboard-outline',
-  'devices': 'laptop-outline',
-  'difference': 'git-compare-outline',
-  'error': 'alert-circle',
-  'expand-less': 'chevron-up',
-  'expand-more': 'chevron-down',
-  'folder': 'folder-outline',
-  'logout': 'log-out-outline',
-  'memory': 'hardware-chip-outline',
-  'more-horiz': 'ellipsis-horizontal',
-  'qr-code-scanner': 'scan-outline',
-  'refresh': 'refresh',
-  'search': 'search',
-  'send': 'send',
-  'settings': 'settings-outline',
-  'smart-toy': 'sparkles-outline',
-  'smartphone': 'phone-portrait-outline',
-  'stop': 'stop',
-  'terminal': 'terminal-outline'
-}
+// Line icons (Ionicons), on both platforms.
+export type IconName = ComponentProps<typeof Ionicons>['name']
 
 export function Icon ({ name, color, size = 22 }: { name: IconName, color?: string, size?: number }): ReactNode {
   const t = useTheme()
-  const ios = IOS ? IOS_ICONS[name] : undefined
-  if (ios !== undefined) return <Ionicons name={ios} size={size} color={color ?? t.muted} />
-  return <MaterialIcons name={name} size={size} color={color ?? t.muted} />
+  return <Ionicons name={name} size={size} color={color ?? t.muted} />
 }
 
 // The back handlers mounted, newest last: iOS's edge swipe runs the newest,
@@ -117,8 +93,8 @@ export function useNoSwipeBack (off: boolean): void {
 
 // Back runs `onBack` while this is mounted; the newest one mounted wins.
 // On Android that's the back key and gesture; on iOS, a swipe from the
-// left edge (BackSwipe), unless `swipe` is false: iOS has no back between
-// tabs.
+// left edge (BackSwipe), unless `swipe` is false: there's no swipe back
+// between tabs.
 // It registers once, while `onBack` is given, and calls the latest one: a
 // new function each render doesn't move it ahead of handlers mounted since.
 export function useBack (onBack: (() => void) | undefined, { swipe = true }: { swipe?: boolean } = {}): void {
@@ -146,8 +122,8 @@ export function useBack (onBack: (() => void) | undefined, { swipe = true }: { s
 const EDGE = 20
 const SWIPE = 72
 
-// On iOS, a swipe right from the screen's left edge goes back, as in a
-// navigation stack: around the whole app, once.
+// On iOS, a swipe right from the screen's left edge goes back: around the
+// whole app, once.
 export function BackSwipe ({ children }: { children: ReactNode }): ReactNode {
   const [responder] = useState(() => PanResponder.create({
     onMoveShouldSetPanResponderCapture: (e, g) => swipeOff === 0 && swipeBacks.length > 0 && e.nativeEvent.pageX - g.dx <= EDGE && g.dx > 12 && Math.abs(g.dy) * 2 < g.dx,
@@ -160,39 +136,37 @@ export function BackSwipe ({ children }: { children: ReactNode }): ReactNode {
   return <View style={{ flex: 1 }} {...responder.panHandlers}>{children}</View>
 }
 
-// A screen's bar: back, its title, and what it offers on the right. On
-// iOS a screen with back has a centered title and a ‹ Back (or a Cancel)
-// in text; one without has a large title.
-export function Header ({ title, subtitle, onBack, backIcon = 'arrow-back', backLabel = 'Back', right }: { title: string, subtitle?: string, onBack?: () => void, backIcon?: 'arrow-back' | 'close', backLabel?: string, right?: ReactNode }): ReactNode {
+// A screen's bar. A tab's screen (no back) has a large title, a line under
+// it (`lead` before it: a status dot) and its actions on the right; a
+// screen you came into has a round back (or close) button, its title
+// beside it, and its actions.
+export function Header ({ title, subtitle, lead, onBack, backIcon = 'back', backLabel = 'Back', right }: { title: string, subtitle?: string, lead?: ReactNode, onBack?: () => void, backIcon?: 'back' | 'close', backLabel?: string, right?: ReactNode }): ReactNode {
   const t = useTheme()
   useBack(onBack)
-  if (IOS && onBack !== undefined) {
-    // A close is a text button alone; a back, the chevron and "Back".
-    const text = backIcon === 'close' ? backLabel : 'Back'
+  if (onBack === undefined) {
     return (
-      <View style={[styles.header, styles.iosBar, { borderColor: t.line }]}>
-        <View style={styles.iosSide}>
-          <Pressable onPress={onBack} accessibilityRole='button' accessibilityLabel={backLabel} hitSlop={8} style={({ pressed }) => [styles.iosBack, { opacity: pressed ? 0.4 : 1 }]}>
-            {backIcon !== 'close' && <Icon name='arrow-back' color={t.accent} size={28} />}
-            <Text style={[styles.iosBackText, { color: t.accent }]}>{text}</Text>
-          </Pressable>
+      <View style={styles.bigHeader}>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text accessibilityRole='header' style={[type.title, { color: t.text }]} numberOfLines={1}>{title}</Text>
+          {subtitle !== undefined && (
+            <View style={styles.subtitle}>
+              {lead}
+              <Text style={[type.caption, { color: t.muted, flex: 1 }]} numberOfLines={1}>{subtitle}</Text>
+            </View>
+          )}
         </View>
-        <View style={styles.iosTitle}>
-          <Text accessibilityRole='header' style={[type.headline, { fontSize: 17, color: t.text }]} numberOfLines={1}>{title}</Text>
-          {subtitle !== undefined && <Text style={[type.caption, { fontSize: 12, color: t.muted }]} numberOfLines={1}>{subtitle}</Text>}
-        </View>
-        <View style={[styles.iosSide, styles.iosRight]}>{right}</View>
+        {right !== undefined && <View style={styles.actions}>{right}</View>}
       </View>
     )
   }
   return (
-    <View style={[styles.header, { borderColor: t.line }]}>
-      {onBack !== undefined && <IconButton icon={backIcon} label={backLabel} onPress={onBack} color={t.text} />}
-      <View style={{ flex: 1, paddingLeft: onBack === undefined ? space.sm : 0 }}>
-        <Text accessibilityRole='header' style={[IOS ? type.title : type.heading, { color: t.text }]} numberOfLines={1}>{title}</Text>
-        {subtitle !== undefined && <Text style={[type.caption, { color: t.muted }]} numberOfLines={1}>{subtitle}</Text>}
+    <View style={styles.header}>
+      <IconButton icon={backIcon === 'close' ? 'close' : 'chevron-back'} label={backLabel} onPress={onBack} color={t.text} />
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text accessibilityRole='header' style={[type.heading, { color: t.text }]} numberOfLines={1}>{title}</Text>
+        {subtitle !== undefined && <Text style={[type.caption, { fontSize: 12, color: t.muted }]} numberOfLines={1}>{subtitle}</Text>}
       </View>
-      {right}
+      {right !== undefined && <View style={styles.actions}>{right}</View>}
     </View>
   )
 }
@@ -211,18 +185,22 @@ export function KeyboardScreen ({ children }: { children: ReactNode }): ReactNod
   )
 }
 
-export function IconButton ({ icon, label, onPress, color, disabled }: { icon: IconName, label: string, onPress: () => void, color?: string, disabled?: boolean }): ReactNode {
+// A round button with an icon: on a card's colour, or `fill`ed (the send
+// button, the accent; stop, the danger colour).
+export function IconButton ({ icon, label, onPress, color, fill, disabled, busy }: { icon: IconName, label: string, onPress: () => void, color?: string, fill?: string, disabled?: boolean, busy?: boolean }): ReactNode {
   const t = useTheme()
+  const tint = color ?? (fill !== undefined ? t.onAccent : t.text)
+  const off = disabled === true || busy === true
   return (
     <Pressable
       onPress={onPress}
-      disabled={disabled}
+      disabled={off}
       accessibilityRole='button'
       accessibilityLabel={label}
-      accessibilityState={{ disabled: disabled === true }}
-      style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed ? t.pressed : 'transparent', opacity: disabled === true ? 0.4 : 1 }]}
+      accessibilityState={{ disabled: off, busy: busy === true }}
+      style={({ pressed }) => [styles.iconButton, { backgroundColor: fill ?? (pressed ? t.pressed : t.card), opacity: disabled === true ? 0.4 : pressed && fill !== undefined ? 0.8 : 1 }]}
     >
-      <Icon name={icon} color={color ?? t.accent} size={24} />
+      {busy === true ? <ActivityIndicator color={tint} /> : <Icon name={icon} color={tint} size={22} />}
     </Pressable>
   )
 }
@@ -239,13 +217,14 @@ export function Section ({ title, count, children }: { title: string, count?: nu
   const t = useTheme()
   return (
     <View style={styles.section}>
-      <Text accessibilityRole='header' style={[type.overline, styles.sectionTitle, { color: t.muted }]}>{title.toUpperCase()}{count !== undefined ? `  ${count}` : ''}</Text>
+      <Text accessibilityRole='header' style={[type.overline, styles.sectionTitle, { color: t.muted }]}>{title.toUpperCase()}{count !== undefined ? `  ·  ${count}` : ''}</Text>
       {children}
     </View>
   )
 }
 
-// Rows grouped on one surface, a hairline between each.
+// Rows grouped on one rounded surface, a hairline between each (from the
+// text, past an icon's badge).
 export function List ({ children }: { children: ReactNode }): ReactNode {
   const t = useTheme()
   const rows = Children.toArray(children).filter(isValidElement)
@@ -254,7 +233,7 @@ export function List ({ children }: { children: ReactNode }): ReactNode {
     <View style={[styles.list, { backgroundColor: t.card }]}>
       {rows.map((row, i) => (
         <Fragment key={row.key ?? i}>
-          {i > 0 && <View style={[styles.separator, { backgroundColor: t.line }]} />}
+          {i > 0 && <View style={[styles.separator, { backgroundColor: t.pressed, marginLeft: (row.props as { icon?: unknown }).icon !== undefined ? 68 : space.lg }]} />}
           {row}
         </Fragment>
       ))}
@@ -262,13 +241,12 @@ export function List ({ children }: { children: ReactNode }): ReactNode {
   )
 }
 
-// One row of a List: a title, a line under it, and what sits either side.
-// With `selected` it's one of a set to pick from (a radio).
-export function ListRow ({ title, detail, icon, right, onPress, selected, label, chevron }: { title: string, detail?: string, icon?: IconName, right?: ReactNode, onPress?: () => void, selected?: boolean, label?: string, chevron?: boolean }): ReactNode {
+// One row of a List: an icon in its badge, a title, a line under it, and
+// what sits on the right. With `selected` it's one of a set to pick from
+// (a radio): the one picked has a check.
+export function ListRow ({ title, detail, icon, iconTone = 'accent', right, onPress, selected, label, chevron }: { title: string, detail?: string, icon?: IconName, iconTone?: 'accent' | 'plain', right?: ReactNode, onPress?: () => void, selected?: boolean, label?: string, chevron?: boolean }): ReactNode {
   const t = useTheme()
   const radio = selected !== undefined
-  // A choice: a radio on Android; on iOS, a checkmark on the one picked.
-  const lead = radio && !IOS ? (selected ? 'radio-button-checked' : 'radio-button-unchecked') : icon
   return (
     <Pressable
       onPress={onPress}
@@ -278,14 +256,18 @@ export function ListRow ({ title, detail, icon, right, onPress, selected, label,
       accessibilityLabel={label ?? title}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.pressed : 'transparent' }]}
     >
-      {lead !== undefined && <Icon name={lead} color={radio && selected === true && !IOS ? t.accent : t.muted} />}
+      {icon !== undefined && (
+        <View style={[styles.badge, { backgroundColor: iconTone === 'accent' ? t.accentSoft : t.pressed }]}>
+          <Icon name={icon} color={iconTone === 'accent' ? t.accent : t.text} />
+        </View>
+      )}
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[type.headline, { color: t.text }]} numberOfLines={2}>{title}</Text>
         {detail !== undefined && detail !== '' && <Text style={[type.caption, { color: t.muted }]}>{detail}</Text>}
       </View>
       {right}
-      {radio && IOS && selected === true && <Icon name='check' color={t.accent} />}
-      {chevron === true && <Icon name='chevron-right' />}
+      {radio && <Icon name={selected === true ? 'checkmark-circle' : 'ellipse-outline'} color={selected === true ? t.accent : t.line} size={24} />}
+      {chevron === true && <Icon name='chevron-forward' size={20} />}
     </Pressable>
   )
 }
@@ -299,10 +281,10 @@ export function Choice ({ label, selected, onPress, icon }: { label: string, sel
       accessibilityRole='radio'
       accessibilityState={{ checked: selected }}
       accessibilityLabel={label}
-      style={({ pressed }) => [styles.choice, { backgroundColor: selected ? t.accentSoft : pressed ? t.pressed : 'transparent', borderColor: selected ? t.accentSoft : t.line }]}
+      style={({ pressed }) => [styles.choice, { backgroundColor: selected ? t.accent : pressed ? t.pressed : t.card }]}
     >
-      {selected ? <Icon name='check' color={t.accent} size={18} /> : icon !== undefined ? <Icon name={icon} size={18} /> : null}
-      <Text style={[type.label, { color: selected ? t.accent : t.text }]}>{label}</Text>
+      {selected ? <Icon name='checkmark' color={t.onAccent} size={18} /> : icon !== undefined ? <Icon name={icon} color={t.text} size={18} /> : null}
+      <Text style={[type.label, { color: selected ? t.onAccent : t.text }]}>{label}</Text>
     </Pressable>
   )
 }
@@ -317,7 +299,9 @@ export function Small ({ children, color }: { children: ReactNode, color?: strin
   return <Text style={[type.caption, { color: color ?? t.muted }]}>{children}</Text>
 }
 
-export function Button ({ label, onPress, kind = 'primary', busy, disabled, icon, grow = true }: { label: string, onPress: () => void, kind?: 'primary' | 'plain' | 'danger', busy?: boolean, disabled?: boolean, icon?: IconName, grow?: boolean }): ReactNode {
+// A pill: filled (primary), outlined (plain), or outlined in the danger
+// colour; `small` for a bar's action.
+export function Button ({ label, onPress, kind = 'primary', busy, disabled, icon, grow = true, small }: { label: string, onPress: () => void, kind?: 'primary' | 'plain' | 'danger', busy?: boolean, disabled?: boolean, icon?: IconName, grow?: boolean, small?: boolean }): ReactNode {
   const t = useTheme()
   const fill = kind === 'primary' ? t.accent : 'transparent'
   const color = kind === 'primary' ? t.onAccent : kind === 'danger' ? t.danger : t.accent
@@ -329,14 +313,15 @@ export function Button ({ label, onPress, kind = 'primary', busy, disabled, icon
       accessibilityState={{ disabled: off, busy: busy === true }}
       disabled={off}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: kind !== 'primary' && pressed ? t.pressed : fill, borderColor: kind === 'primary' ? t.accent : t.line, opacity: off ? 0.5 : pressed && kind === 'primary' ? 0.8 : 1, flexGrow: grow ? 1 : 0 }]}
+      hitSlop={small === true ? 6 : undefined}
+      style={({ pressed }) => [styles.button, small === true && styles.small, { backgroundColor: kind !== 'primary' && pressed ? t.pressed : fill, borderColor: kind === 'primary' ? t.accent : t.line, opacity: off ? 0.5 : pressed && kind === 'primary' ? 0.8 : 1, flexGrow: grow && small !== true ? 1 : 0 }]}
     >
       {busy === true
         ? <ActivityIndicator color={color} />
         : (
           <>
-            {icon !== undefined && <Icon name={icon} color={color} size={20} />}
-            <Text style={[type.label, { color }]}>{label}</Text>
+            {icon !== undefined && <Icon name={icon} color={color} size={small === true ? 16 : 20} />}
+            <Text style={[type.label, small === true && { fontSize: 13 }, { color }]}>{label}</Text>
           </>
           )}
     </Pressable>
@@ -345,25 +330,35 @@ export function Button ({ label, onPress, kind = 'primary', busy, disabled, icon
 
 export function Field (props: TextInputProps): ReactNode {
   const t = useTheme()
-  return <TextInput placeholderTextColor={t.muted} {...props} style={[type.body, styles.field, { color: t.text, backgroundColor: t.field, borderColor: t.line }, props.multiline === true ? styles.multiline : null, props.style]} />
+  return <TextInput placeholderTextColor={t.muted} keyboardAppearance={t.dark ? 'dark' : 'light'} {...props} style={[type.body, styles.field, { color: t.text, backgroundColor: t.field, borderColor: t.line }, props.multiline === true ? styles.multiline : null, props.style]} />
 }
 
 export function Row ({ children, gap = space.sm }: { children: ReactNode, gap?: number }): ReactNode {
   return <View style={[styles.flow, { gap }]}>{children}</View>
 }
 
-export function Chip ({ label, color }: { label: string, color?: string }): ReactNode {
+// A soft pill for a state: what needs you (warn), what's going (accent),
+// or the rest (muted).
+export function Chip ({ label, tone = 'muted' }: { label: string, tone?: 'warn' | 'accent' | 'muted' }): ReactNode {
   const t = useTheme()
-  const c = color ?? t.muted
-  return <Text style={[styles.chip, { color: c, borderColor: c }]}>{label}</Text>
+  const [bg, fg] = tone === 'warn' ? [t.warnSoft, t.onWarnSoft] : tone === 'accent' ? [t.accentSoft, t.accent] : [t.pressed, t.muted]
+  return <Text style={[styles.chip, { color: fg, backgroundColor: bg }]}>{label}</Text>
 }
 
 export function Empty ({ children }: { children: ReactNode }): ReactNode {
   return <Text style={[type.body, styles.empty, { color: useTheme().muted }]}>{children}</Text>
 }
 
+// A message on a wash of its kind's colour (a warning, an error), with
+// its mark; the words in the text colour, so they read on either theme.
 export function Note ({ children, color }: { children: ReactNode, color: string }): ReactNode {
-  return <View style={[styles.note, { borderColor: color }]}><Text selectable style={[type.body, { color }]}>{children}</Text></View>
+  const t = useTheme()
+  return (
+    <View style={[styles.note, { backgroundColor: `${color}1F` }]}>
+      <Icon name='alert-circle' color={color} size={20} />
+      <Text selectable style={[type.body, { color: t.text, flex: 1 }]}>{children}</Text>
+    </View>
+  )
 }
 
 // How long ago `at` was, briefly.
@@ -376,27 +371,25 @@ export function ago (at: number, now = Date.now()): string {
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: IOS ? 52 : 64, paddingHorizontal: space.sm, paddingVertical: space.sm, borderBottomWidth: StyleSheet.hairlineWidth },
-  iosBar: { minHeight: 44, paddingVertical: space.xs },
-  // The sides take what they need (at least a Back's width), the title the rest.
-  iosSide: { minWidth: 72, flexShrink: 0 },
-  iosRight: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
-  iosTitle: { flex: 1, alignItems: 'center' },
-  iosBack: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH, marginLeft: -space.xs },
-  iosBackText: { fontSize: 17 },
+  bigHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: space.xl - space.xs, paddingTop: space.lg, paddingBottom: space.sm },
+  subtitle: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.sm + 2, paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.sm },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   iconButton: { width: TOUCH, height: TOUCH, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
-  card: { borderRadius: radius.lg, borderCurve: 'continuous', padding: space.lg, gap: space.md },
+  card: { borderRadius: radius.xl, borderCurve: 'continuous', padding: space.lg, gap: space.md },
   section: { marginTop: space.xl, gap: space.sm },
   sectionTitle: { paddingHorizontal: space.xs },
-  list: { borderRadius: radius.lg, borderCurve: 'continuous', overflow: 'hidden' },
-  separator: { height: StyleSheet.hairlineWidth, marginLeft: space.lg },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.lg, paddingVertical: space.md },
-  choice: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 40, paddingHorizontal: space.md, borderRadius: radius.sm, borderWidth: 1 },
+  list: { borderRadius: radius.xl, borderCurve: 'continuous', overflow: 'hidden' },
+  separator: { height: StyleSheet.hairlineWidth * 2 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingHorizontal: space.lg, paddingVertical: space.md },
+  badge: { width: 40, height: 40, borderRadius: radius.md, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  choice: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 40, paddingHorizontal: space.md + 2, borderRadius: radius.full },
   button: { flexDirection: 'row', gap: space.sm, minHeight: TOUCH, paddingHorizontal: space.lg, borderRadius: radius.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
-  field: { borderWidth: 1, borderRadius: radius.md, borderCurve: 'continuous', paddingHorizontal: space.md, paddingVertical: space.md, minHeight: TOUCH },
+  small: { minHeight: 36, paddingHorizontal: space.md + 2 },
+  field: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.lg, borderCurve: 'continuous', paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: TOUCH },
   multiline: { minHeight: 88, textAlignVertical: 'top' },
   flow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
-  chip: { fontSize: 12, fontWeight: '600', borderWidth: 1, borderRadius: radius.full, paddingHorizontal: space.sm, paddingVertical: 2, overflow: 'hidden' },
+  chip: { fontSize: 12, fontWeight: '600', borderRadius: radius.full, paddingHorizontal: space.md - 2, paddingVertical: space.xs, overflow: 'hidden' },
   empty: { paddingHorizontal: space.xs, paddingVertical: space.xs },
-  note: { borderLeftWidth: 3, paddingLeft: space.md, paddingVertical: space.xs }
+  note: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm + 2, borderRadius: radius.lg, borderCurve: 'continuous', paddingHorizontal: space.md + 2, paddingVertical: space.md }
 })

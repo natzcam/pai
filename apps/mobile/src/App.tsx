@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
+import { Alert, Appearance as NativeAppearance, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { pai } from './worklet'
@@ -10,23 +10,49 @@ import { Device } from './Device'
 import { onOpen, startNotifications } from './notifications'
 import { Agents } from './Agents'
 import { Lock } from './Lock'
-import { BackSwipe, Button, DARK, Header, IOS, Icon, LIGHT, Note, Small, TOUCH, ThemeContext, radius, space, type, useBack, useTheme } from './ui'
-import type { IconName } from './ui'
-import { forgetSecrets } from './secrets'
+import { AppearanceContext, BackSwipe, Button, Header, Icon, Note, Small, TOUCH, ThemeContext, radius, space, themeFor, type, useBack, useTheme } from './ui'
+import type { Appearance, IconName } from './ui'
+import { forgetSecrets, saveAppearance, savedAppearance } from './secrets'
 
 type Tab = 'agents' | 'device'
 
+// The native parts (alerts, switches, the keyboard) follow it too.
+function applyNative (a: Appearance): void {
+  NativeAppearance.setColorScheme(a === 'system' ? 'unspecified' : a)
+}
+
 export default function App (): ReactNode {
-  const theme = useColorScheme() === 'dark' ? DARK : LIGHT
+  const scheme = useColorScheme()
+  // Until the saved choice is read, nothing's drawn: no flash of the
+  // other theme.
+  const [appearance, setAppearance] = useState<Appearance | null>(null)
+  const chosen = useRef(false)
+  useEffect(() => {
+    savedAppearance().catch((): Appearance => 'system').then((a) => {
+      if (chosen.current) return
+      applyNative(a)
+      setAppearance(a)
+    })
+  }, [])
+  const choose = useCallback((a: Appearance) => {
+    chosen.current = true
+    applyNative(a)
+    setAppearance(a)
+    saveAppearance(a).catch(() => {})
+  }, [])
+  if (appearance === null) return null
+  const theme = themeFor(appearance, scheme)
   return (
-    <ThemeContext.Provider value={theme}>
-      <SafeAreaProvider>
-        <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top', 'left', 'right']}>
-          <StatusBar style={theme === DARK ? 'light' : 'dark'} />
-          <BackSwipe><Root /></BackSwipe>
-        </SafeAreaView>
-      </SafeAreaProvider>
-    </ThemeContext.Provider>
+    <AppearanceContext.Provider value={{ appearance, setAppearance: choose }}>
+      <ThemeContext.Provider value={theme}>
+        <SafeAreaProvider>
+          <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top', 'left', 'right']}>
+            <StatusBar style={theme.dark ? 'light' : 'dark'} />
+            <BackSwipe><Root /></BackSwipe>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </ThemeContext.Provider>
+    </AppearanceContext.Provider>
   )
 }
 
@@ -105,38 +131,29 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
       {tab === 'agents' && <View style={{ flex: 1, paddingBottom: nested ? insets.bottom : 0 }}><Agents status={line} statusDot={dot} onNested={setNested} /></View>}
       {tab === 'device' && (
         <View style={{ flex: 1 }}>
-          <Header title='This phone' subtitle={line} right={dot} />
+          <Header title='This phone' subtitle={line} lead={dot} />
           <ScrollView contentContainerStyle={styles.page}><Device status={status} onLeft={onLeft} /></ScrollView>
         </View>
       )}
       {!nested && (
-        <SafeAreaView edges={['bottom']} style={[styles.tabs, { borderColor: t.line, backgroundColor: t.card }]}>
-          <TabButton label='Agents' icon='smart-toy' active={tab === 'agents'} onPress={() => { setTab('agents') }} />
-          <TabButton label='This phone' icon='smartphone' active={tab === 'device'} onPress={() => { setTab('device') }} />
+        <SafeAreaView edges={['bottom']} style={styles.tabs}>
+          <View accessibilityRole='tablist' style={[styles.pillBar, { backgroundColor: t.card, borderColor: t.line }, !t.dark && styles.lifted]}>
+            <TabButton label='Agents' icon='sparkles-outline' active={tab === 'agents'} onPress={() => { setTab('agents') }} />
+            <TabButton label='This phone' icon='phone-portrait-outline' active={tab === 'device'} onPress={() => { setTab('device') }} />
+          </View>
         </SafeAreaView>
       )}
     </View>
   )
 }
 
-// Material's navigation bar (an indicator behind the icon) on Android;
-// iOS's tab bar (the icon and label tinted) on iOS.
+// One of the tabs, on the bar's pill: the current one filled.
 function TabButton ({ label, icon, active, onPress }: { label: string, icon: IconName, active: boolean, onPress: () => void }): ReactNode {
   const t = useTheme()
-  if (IOS) {
-    return (
-      <Pressable onPress={onPress} style={styles.tab} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
-        <Icon name={icon} color={active ? t.accent : t.muted} size={26} />
-        <Text style={{ fontSize: 10, fontWeight: '500', color: active ? t.accent : t.muted }}>{label}</Text>
-      </Pressable>
-    )
-  }
   return (
-    <Pressable onPress={onPress} style={styles.tab} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
-      <View style={[styles.pill, { backgroundColor: active ? t.accentSoft : 'transparent' }]}>
-        <Icon name={icon} color={active ? t.accent : t.muted} size={24} />
-      </View>
-      <Text style={[type.label, { fontSize: 12, color: active ? t.text : t.muted }]}>{label}</Text>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.tab, { backgroundColor: active ? t.accent : pressed ? t.pressed : 'transparent' }]} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
+      <Icon name={icon} color={active ? t.onAccent : t.muted} size={20} />
+      <Text style={[type.label, { color: active ? t.onAccent : t.muted }]}>{label}</Text>
     </Pressable>
   )
 }
@@ -144,9 +161,10 @@ function TabButton ({ label, icon, active, onPress }: { label: string, icon: Ico
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
   banner: { paddingHorizontal: space.lg, paddingTop: space.md },
-  dot: { width: 10, height: 10, borderRadius: 5, marginRight: space.lg },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   page: { paddingHorizontal: space.lg, paddingBottom: space.xxl },
-  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: IOS ? space.xs : space.md, paddingBottom: IOS ? 0 : space.sm },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: IOS ? 2 : space.xs, minHeight: TOUCH },
-  pill: { width: 64, height: 32, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' }
+  tabs: { alignItems: 'center', paddingTop: space.sm, paddingBottom: space.md },
+  pillBar: { flexDirection: 'row', gap: space.xs, padding: 6, borderRadius: radius.full, borderWidth: StyleSheet.hairlineWidth },
+  lifted: { boxShadow: '0 6px 24px rgba(28, 27, 25, 0.10)' },
+  tab: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: TOUCH, paddingHorizontal: space.lg + 2, borderRadius: radius.full }
 })

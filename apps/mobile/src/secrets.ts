@@ -8,6 +8,7 @@ import type { PhoneSecrets } from './types'
 
 const KEY = 'pai.secrets'
 const LOCK = 'pai.lock'
+const APPEARANCE = 'pai.appearance'
 const OPTS: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }
 
 export async function loadSecrets (): Promise<PhoneSecrets | null> {
@@ -30,4 +31,15 @@ export async function lockWanted (): Promise<boolean> {
 
 export async function setLockWanted (on: boolean): Promise<void> {
   await SecureStore.setItemAsync(LOCK, on ? 'on' : 'off', OPTS)
+}
+
+// Light, dark, or as the phone is set (the default). Not a secret, but the
+// key store is where this app keeps what it remembers.
+export async function savedAppearance (): Promise<'system' | 'light' | 'dark'> {
+  const v = await SecureStore.getItemAsync(APPEARANCE, OPTS)
+  return v === 'light' || v === 'dark' ? v : 'system'
+}
+
+export async function saveAppearance (a: 'system' | 'light' | 'dark'): Promise<void> {
+  await SecureStore.setItemAsync(APPEARANCE, a, OPTS)
 }
