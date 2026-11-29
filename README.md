@@ -62,10 +62,14 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
 ## Using it
 
 1. **On your computer:** `pai init` makes your identity, with this computer
-   as its first device (in `~/.pai`, or `PAI_HOME`; keep it private).
-2. **Run it:** `pai daemon --root <dir>` (repeat `--root` for more folders;
-   default the folder you're in). The agents may work only in those
-   folders. Keep it running: the agents run here.
+   as its first device (in `~/.pai`, or `PAI_HOME`; keep it private). It
+   shows the agents it finds here (Claude Code, Codex, Ollama, LM Studio,
+   other OpenAI-compatible servers, and agents pai can't drive yet, like
+   Gemini CLI), asks for the folders the agents may work in and, with
+   Claude Code, a config folder of their own, and starts the daemon.
+2. **Keep it running:** the agents run here. Later, `pai daemon` starts it
+   again with the same setup (`--root <dir>`, repeated, for other folders
+   this time). The agents may work only in those folders.
 3. **Add your phone:** `pai device invite` prints a pairing code (like
    `7KQ2-9XHM-…`, one use, good for a day) and, at a terminal, its QR. In
    the app, Join: Scan the QR, or paste or type the code. Another
@@ -95,9 +99,10 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
 ### Commands
 
 ```
-pai init [--name <n>]               a new identity, this computer its first device
+pai init [--name <n>]               a new identity, this computer its first device;
+                                    at a terminal, set up hosting and start the daemon
 pai init --device <code>            this computer joins your identity instead
-pai daemon [--root <dir>]...        host agents for your phone
+pai daemon [--root <dir>]...        host agents for your phone (default: init's setup)
            [--claude-config <dir>]  the agents' own Claude Code config folder
 pai device invite [--hours <h>]     a one-use code (and its QR) for the app's Join
 pai device list [--json]            your devices, and which are connected

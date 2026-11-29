@@ -1,7 +1,8 @@
 // Where pai keeps this computer's device: one folder (~/.pai, or PAI_HOME,
 // or --home), holding its key pair (agent.key), its store, the identity's
-// keys (identity.json), the host's agents (host/), and, while the daemon
-// runs, how the CLI reaches it (daemon.json, daemon-token).
+// keys (identity.json), how `pai daemon` hosts (setup.json, from `pai
+// init`), the host's agents (host/), and, while the daemon runs, how the
+// CLI reaches it (daemon.json, daemon-token).
 
 import { randomBytes } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -51,6 +52,42 @@ export async function readIdentity (home: string): Promise<Device> {
 export async function writeIdentity (home: string, device: Device): Promise<void> {
   const raw: IdentityFile = { pai: 'identity/1', identity: b64(device.keys.identity), secret: b64(device.keys.secret), name: device.name }
   await writeSecret(identityFile(home), JSON.stringify(raw, null, 2))
+}
+
+// How the daemon hosts, as `pai init` set it up: the folders its agents
+// may work in, and their own Claude Code config folder (null: the
+// person's). Its flags win over these.
+export interface Setup { roots: string[], claudeConfig: string | null }
+
+interface SetupFile extends Setup { pai: 'setup/1' }
+
+function setupFile (home: string): string {
+  return join(home, 'setup.json')
+}
+
+export async function readSetup (home: string): Promise<Setup | null> {
+  const file = setupFile(home)
+  let text: string
+  try {
+    text = await readFile(file, 'utf-8')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw new CliError(`Can't read ${file}: ${(err as Error).message}`)
+  }
+  let raw: SetupFile
+  try {
+    raw = JSON.parse(text) as SetupFile
+  } catch (err) {
+    throw new CliError(`${file} is not valid JSON: ${(err as Error).message}`)
+  }
+  if (raw?.pai !== 'setup/1' || !Array.isArray(raw.roots) || raw.roots.length === 0 || !raw.roots.every((r) => typeof r === 'string' && r !== '')) throw new CliError(`${file} is not a pai setup file (run \`pai init\` again, or delete it)`)
+  return { roots: raw.roots, claudeConfig: typeof raw.claudeConfig === 'string' ? raw.claudeConfig : null }
+}
+
+export async function writeSetup (home: string, setup: Setup): Promise<void> {
+  const raw: SetupFile = { pai: 'setup/1', roots: setup.roots, claudeConfig: setup.claudeConfig }
+  await mkdir(home, { recursive: true })
+  await writeFile(setupFile(home), JSON.stringify(raw, null, 2) + '\n', { mode: 0o600 })
 }
 
 function tokenFile (home: string): string {

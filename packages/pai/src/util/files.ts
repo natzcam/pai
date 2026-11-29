@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
-import { readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { access, constants, readdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { delimiter, join } from 'node:path'
 
 // File names built from ids that may come from peers. Anything else is
 // treated as not found, so it can never name a path outside a folder.
@@ -39,4 +40,13 @@ export async function list (dir: string): Promise<string[]> {
   } catch {
     return []
   }
+}
+
+// Whether `bin` (a path, or a command looked up in `path`) can run.
+export async function onPath (bin: string, path: string | undefined): Promise<boolean> {
+  if (bin.includes('/')) return await access(bin, constants.X_OK).then(() => true, () => false)
+  for (const dir of (path ?? '').split(delimiter)) {
+    if (dir && await access(join(dir, bin), constants.X_OK).then(() => true, () => false)) return true
+  }
+  return false
 }
