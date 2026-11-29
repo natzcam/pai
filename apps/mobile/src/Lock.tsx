@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { AppState, BackHandler, StyleSheet, View } from 'react-native'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { lockWanted } from './secrets'
-import { Body, Button, Note, Title, space, useTheme } from './ui'
+import { Body, Button, Note, Title, space, useNoSwipeBack, useTheme } from './ui'
 
 // How long away before it locks again.
 const AWAY = 60_000
@@ -55,8 +55,9 @@ export function Lock ({ children }: { children: ReactNode }): ReactNode {
   }, [shouldLock, unlock])
 
   // The app under the cover keeps its own back handlers: while covered,
-  // back leaves the app instead of moving around behind it. Added after
-  // theirs, so it's asked first.
+  // back leaves the app instead of moving around behind it (Android; added
+  // after theirs, so it's asked first), and iOS's edge swipe does nothing.
+  useNoSwipeBack(locked !== false)
   useEffect(() => {
     if (locked === false) return
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { BackHandler.exitApp(); return true })

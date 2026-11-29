@@ -7,7 +7,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
 import type { ChatActions, ChatItem } from './chat'
 import type { Diff } from './hosts'
-import { Body, Button, Chip, Field, Header, Icon, IconButton, KeyboardScreen, Note, Row, Small, TOUCH, radius, space, type, useTheme } from './ui'
+import { Body, Button, Chip, Field, Header, Icon, IconButton, KeyboardScreen, MONO, Note, Row, Small, TOUCH, radius, space, type, useTheme } from './ui'
 
 export interface ChatProps {
   title: string
@@ -182,5 +182,5 @@ const styles = StyleSheet.create({
   approval: { borderWidth: 1.5, borderRadius: radius.lg, borderCurve: 'continuous', padding: space.md, gap: space.sm },
   composer: { borderTopWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
   input: { minHeight: TOUCH, maxHeight: 140 },
-  patch: { fontFamily: 'monospace', fontSize: 12, lineHeight: 17 }
+  patch: { fontFamily: MONO, fontSize: 12, lineHeight: 17 }
 })

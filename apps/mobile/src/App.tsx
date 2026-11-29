@@ -10,7 +10,7 @@ import { Device } from './Device'
 import { onOpen, startNotifications } from './notifications'
 import { Agents } from './Agents'
 import { Lock } from './Lock'
-import { Button, DARK, Header, Icon, LIGHT, Note, Small, TOUCH, ThemeContext, radius, space, type, useBack, useTheme } from './ui'
+import { BackSwipe, Button, DARK, Header, IOS, Icon, LIGHT, Note, Small, TOUCH, ThemeContext, radius, space, type, useBack, useTheme } from './ui'
 import type { IconName } from './ui'
 import { forgetSecrets } from './secrets'
 
@@ -23,7 +23,7 @@ export default function App (): ReactNode {
       <SafeAreaProvider>
         <SafeAreaView style={{ flex: 1, backgroundColor: theme.bg }} edges={['top', 'left', 'right']}>
           <StatusBar style={theme === DARK ? 'light' : 'dark'} />
-          <Root />
+          <BackSwipe><Root /></BackSwipe>
         </SafeAreaView>
       </SafeAreaProvider>
     </ThemeContext.Provider>
@@ -85,8 +85,9 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
   }, [])
   // A notification tapped: its chat is under Agents.
   useEffect(() => onOpen(() => { setTab('agents') }), [])
-  // Back from This phone goes to Agents, not out of the app.
-  useBack(tab === 'device' ? () => { setTab('agents') } : undefined)
+  // Android's back from This phone goes to Agents, not out of the app
+  // (iOS has no back between tabs).
+  useBack(tab === 'device' ? () => { setTab('agents') } : undefined, { swipe: false })
 
   const others = status.devices.length - 1
   const line = `${status.name ?? 'phone'} · ${status.peers === 0 ? 'connecting…' : `${status.peers} connected`}${others > 0 ? '' : ' · no other device yet'}`
@@ -118,8 +119,18 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
   )
 }
 
+// Material's navigation bar (an indicator behind the icon) on Android;
+// iOS's tab bar (the icon and label tinted) on iOS.
 function TabButton ({ label, icon, active, onPress }: { label: string, icon: IconName, active: boolean, onPress: () => void }): ReactNode {
   const t = useTheme()
+  if (IOS) {
+    return (
+      <Pressable onPress={onPress} style={styles.tab} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
+        <Icon name={icon} color={active ? t.accent : t.muted} size={26} />
+        <Text style={{ fontSize: 10, fontWeight: '500', color: active ? t.accent : t.muted }}>{label}</Text>
+      </Pressable>
+    )
+  }
   return (
     <Pressable onPress={onPress} style={styles.tab} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
       <View style={[styles.pill, { backgroundColor: active ? t.accentSoft : 'transparent' }]}>
@@ -135,7 +146,7 @@ const styles = StyleSheet.create({
   banner: { paddingHorizontal: space.lg, paddingTop: space.md },
   dot: { width: 10, height: 10, borderRadius: 5, marginRight: space.lg },
   page: { paddingHorizontal: space.lg, paddingBottom: space.xxl },
-  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md, paddingBottom: space.sm },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xs, minHeight: TOUCH },
+  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: IOS ? space.xs : space.md, paddingBottom: IOS ? 0 : space.sm },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: IOS ? 2 : space.xs, minHeight: TOUCH },
   pill: { width: 64, height: 32, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' }
 })
