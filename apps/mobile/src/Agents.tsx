@@ -4,14 +4,14 @@
 // remove it. A notification's tap opens its agent's chat here.
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import * as hosts from './hosts'
 import type { AgentMode, Harness, Host, HostAgent, LocalServer } from './hosts'
 import { clearAgent, ensureNotificationPermission, giveToken, onOpen, opening } from './notifications'
 import * as cloud from './cloud'
 import type { CloudAgent } from './cloud'
 import { Chat } from './Chat'
-import { Body, Button, Card, Chip, Empty, Field, Note, Row, Section, Small, useTheme } from './ui'
+import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, space, useTheme } from './ui'
 
 type Screen =
   | { at: 'list' }
@@ -32,9 +32,10 @@ const HARNESSES: Array<{ harness: Harness, label: string, about: string }> = [
   { harness: 'local', label: 'Local model', about: 'A model on the computer (Ollama, LM Studio): it only talks, with no tools.' }
 ]
 
-export function Agents (): ReactNode {
+export function Agents ({ status, statusDot, onNested }: { status: string, statusDot: ReactNode, onNested: (nested: boolean) => void }): ReactNode {
   const [screen, setScreen] = useState<Screen>({ at: 'list' })
-  const back = (): void => { setScreen({ at: 'list' }) }
+  const back = useCallback((): void => { setScreen({ at: 'list' }) }, [])
+  useEffect(() => { onNested(screen.at !== 'list') }, [screen.at, onNested])
   // A notification tapped: its agent's chat, once its computer is found.
   useEffect(() => {
     const alive = { current: true }
@@ -60,10 +61,10 @@ export function Agents (): ReactNode {
   if (screen.at === 'cloud-chat') return <CloudChat agent={screen.agent} onBack={back} />
   if (screen.at === 'new') return <NewAgent onDone={back} />
   if (screen.at === 'settings') return <CloudSettings onDone={back} />
-  return <AgentList open={setScreen} />
+  return <AgentList open={setScreen} status={status} statusDot={statusDot} />
 }
 
-function AgentList ({ open }: { open: (s: Screen) => void }): ReactNode {
+function AgentList ({ open, status, statusDot }: { open: (s: Screen) => void, status: string, statusDot: ReactNode }): ReactNode {
   const t = useTheme()
   const [found, setFound] = useState<Array<{ host: Host, agents: HostAgent[] | null, error: string | null }> | null>(null)
   const [inCloud, setInCloud] = useState<CloudAgent[]>([])
@@ -95,16 +96,19 @@ function AgentList ({ open }: { open: (s: Screen) => void }): ReactNode {
   }, [load])
 
   return (
+    <View style={{ flex: 1 }}>
+    <Header title='Agents' subtitle={status} right={<>{statusDot}<IconButton icon='settings' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} /></>} />
     <ScrollView contentContainerStyle={styles.page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
-      <Row>
-        <Button label='New agent' onPress={() => { open({ at: 'new' }) }} />
-        <Button kind='plain' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} />
-      </Row>
+      <View style={{ paddingTop: space.sm }}>
+        <Row>
+          <Button icon='add' label='New agent' grow={false} onPress={() => { open({ at: 'new' }) }} />
+        </Row>
+      </View>
       {error !== null && <Note color={t.danger}>{error}</Note>}
 
       {found === null && <Small>Looking for your computers…</Small>}
       {found !== null && found.length === 0 && (
-        <Card style={{ marginTop: 12 }}>
+        <Card style={{ marginTop: space.lg }}>
           <Body>No computer is hosting agents right now.</Body>
           <Small>On a computer of yours, run pai, with the folders its agents may work in:</Small>
           <Body mono>pai daemon --root ~/code</Body>
@@ -115,35 +119,39 @@ function AgentList ({ open }: { open: (s: Screen) => void }): ReactNode {
         <Section key={host.device} title={host.info.name || host.name || 'computer'} count={agents?.length}>
           {failed !== null && <Note color={t.danger}>{failed}</Note>}
           {agents?.length === 0 && <Empty>No agents here yet.</Empty>}
-          {agents?.map((a) => (
-            <AgentRow key={a.id} name={a.name} detail={a.harness === 'local' ? `local · ${a.model ?? ''}` : `${a.harness}${a.model ? ` · ${a.model}` : ''} · ${short(a.cwd)}`} busy={a.busy} waiting={a.waiting} onPress={() => { open({ at: 'host-chat', host, agent: a }) }} />
-          ))}
+          <List>
+            {agents?.map((a) => (
+              <AgentRow key={a.id} name={a.name} icon={a.harness === 'local' ? 'memory' : 'terminal'} detail={a.harness === 'local' ? `local · ${a.model ?? ''}` : `${a.harness}${a.model ? ` · ${a.model}` : ''} · ${short(a.cwd)}`} busy={a.busy} waiting={a.waiting} onPress={() => { open({ at: 'host-chat', host, agent: a }) }} />
+            ))}
+          </List>
         </Section>
       ))}
 
       <Section title='In the cloud' count={inCloud.length}>
         {inCloud.length === 0 && <Empty>None yet. A cloud agent runs in Anthropic’s cloud on your API key, with no computer of yours on.</Empty>}
-        {inCloud.map((a) => (
-          <AgentRow key={a.id} name={a.name} detail={`${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`} busy={false} waiting={0} onPress={() => { open({ at: 'cloud-chat', agent: a }) }} />
-        ))}
+        <List>
+          {inCloud.map((a) => (
+            <AgentRow key={a.id} name={a.name} icon='cloud-queue' detail={`${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`} busy={false} waiting={0} onPress={() => { open({ at: 'cloud-chat', agent: a }) }} />
+          ))}
+        </List>
       </Section>
     </ScrollView>
+    </View>
   )
 }
 
-function AgentRow ({ name, detail, busy, waiting, onPress }: { name: string, detail: string, busy: boolean, waiting: number, onPress: () => void }): ReactNode {
+function AgentRow ({ name, icon, detail, busy, waiting, onPress }: { name: string, icon: 'terminal' | 'memory' | 'cloud-queue', detail: string, busy: boolean, waiting: number, onPress: () => void }): ReactNode {
   const t = useTheme()
   return (
-    <Pressable onPress={onPress} accessibilityRole='button' accessibilityLabel={`${name}${waiting > 0 ? `, ${waiting} waiting for you` : busy ? ', working' : ''}`}>
-      <Card>
-        <Row>
-          <Text style={[styles.name, { color: t.text }]}>{name}</Text>
-          {waiting > 0 && <Chip label={`${waiting} for you`} color={t.warn} />}
-          {waiting === 0 && busy && <Chip label='working' color={t.accent} />}
-        </Row>
-        <Small>{detail}</Small>
-      </Card>
-    </Pressable>
+    <ListRow
+      title={name}
+      detail={detail}
+      icon={icon}
+      chevron
+      onPress={onPress}
+      label={`${name}${waiting > 0 ? `, ${waiting} waiting for you` : busy ? ', working' : ''}`}
+      right={waiting > 0 ? <Chip label={`${waiting} for you`} color={t.warn} /> : busy ? <Chip label='working' color={t.accent} /> : undefined}
+    />
   )
 }
 
@@ -203,26 +211,24 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
   }
 
   return (
+    <KeyboardScreen>
+    <Header title='New agent' onBack={onDone} backIcon='close' backLabel='Cancel' />
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
-      <Row><Button kind='plain' label='Cancel' onPress={onDone} /></Row>
       <Section title='Where it runs'>
         {list === null && <Small>Looking for your computers…</Small>}
         <Row>
-          {list?.map((h) => <Button key={h.device} kind={where !== 'cloud' && where?.device === h.device ? 'primary' : 'plain'} label={h.info.name || h.name || 'computer'} onPress={() => { setWhere(h); setCwd(null); setServer(null) }} />)}
-          <Button kind={where === 'cloud' ? 'primary' : 'plain'} label='Cloud' onPress={() => { setWhere('cloud') }} />
+          {list?.map((h) => <Choice key={h.device} icon='computer' selected={where !== 'cloud' && where?.device === h.device} label={h.info.name || h.name || 'computer'} onPress={() => { setWhere(h); setCwd(null); setServer(null) }} />)}
+          <Choice icon='cloud-queue' selected={where === 'cloud'} label='Cloud' onPress={() => { setWhere('cloud') }} />
         </Row>
       </Section>
 
       {where !== null && where !== 'cloud' && (
         <Section title='What runs it'>
-          {HARNESSES.filter((h) => where.info.harnesses.some((x) => x.name === h.harness)).map((h) => (
-            <Pressable key={h.harness} onPress={() => { setHarness(h.harness); setModel('') }} accessibilityRole='radio' accessibilityState={{ selected: harness === h.harness }} accessibilityLabel={h.label}>
-              <Card style={{ borderColor: harness === h.harness ? t.accent : t.line }}>
-                <Text style={[styles.name, { color: harness === h.harness ? t.accent : t.text }]}>{h.label}</Text>
-                <Small>{h.about}</Small>
-              </Card>
-            </Pressable>
-          ))}
+          <List>
+            {HARNESSES.filter((h) => where.info.harnesses.some((x) => x.name === h.harness)).map((h) => (
+              <ListRow key={h.harness} title={h.label} detail={h.about} selected={harness === h.harness} onPress={() => { setHarness(h.harness); setModel('') }} />
+            ))}
+          </List>
           {harness !== 'local' && !where.info.harnesses.some((h) => h.name === harness && h.installed) && <Note color={t.warn}>{harness === 'codex' ? 'Codex' : 'Claude Code'} isn’t installed on {where.info.name} (or isn’t on its PATH).</Note>}
         </Section>
       )}
@@ -234,32 +240,27 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
         <>
           <Section title='The agent'>
             <Field value={name} onChangeText={setName} placeholder='Name (say, coder)' accessibilityLabel='Agent name' autoCapitalize='none' />
-            <View style={{ height: 8 }} />
             {(where === 'cloud' || harness !== 'local') && <Field value={model} onChangeText={setModel} placeholder={where === 'cloud' ? `Model (default ${cloud.DEFAULT_MODEL})` : harness === 'codex' ? 'Model (default: Codex’s own)' : 'Model (default: Claude Code’s own)'} accessibilityLabel='Model' autoCapitalize='none' autoCorrect={false} />}
-            <View style={{ height: 8 }} />
             <Field value={instructions} onChangeText={setInstructions} placeholder='Instructions, said at the start of each chat (optional)' accessibilityLabel='Instructions' multiline />
             {where === 'cloud' && (
-              <>
-                <View style={{ height: 8 }} />
-                <Field value={repo} onChangeText={setRepo} placeholder='GitHub repo to work on (https://github.com/you/repo, optional)' accessibilityLabel='Repository' autoCapitalize='none' autoCorrect={false} />
-              </>
+              <Field value={repo} onChangeText={setRepo} placeholder='GitHub repo to work on (https://github.com/you/repo, optional)' accessibilityLabel='Repository' autoCapitalize='none' autoCorrect={false} />
             )}
           </Section>
           {(where === 'cloud' || harness !== 'local') && <Section title='What it may do on its own'>
-            {MODES.map((m) => (
-              <Pressable key={m.mode} onPress={() => { setMode(m.mode) }} accessibilityRole='radio' accessibilityState={{ selected: mode === m.mode }} accessibilityLabel={m.label}>
-                <Card style={{ borderColor: mode === m.mode ? t.accent : t.line }}>
-                  <Text style={[styles.name, { color: mode === m.mode ? t.accent : t.text }]}>{m.label}</Text>
-                  <Small>{m.about}</Small>
-                </Card>
-              </Pressable>
-            ))}
+            <List>
+              {MODES.map((m) => (
+                <ListRow key={m.mode} title={m.label} detail={m.about} selected={mode === m.mode} onPress={() => { setMode(m.mode) }} />
+              ))}
+            </List>
           </Section>}
           {error !== null && <Note color={t.danger}>{error}</Note>}
-          <Button label='Make the agent' busy={busy} disabled={name.trim() === '' || (where !== 'cloud' && (harness === 'local' ? server === null || model.trim() === '' : cwd === null))} onPress={() => { void make() }} />
+          <View style={{ marginTop: space.xl }}>
+            <Button label='Make the agent' busy={busy} disabled={name.trim() === '' || (where !== 'cloud' && (harness === 'local' ? server === null || model.trim() === '' : cwd === null))} onPress={() => { void make() }} />
+          </View>
         </>
       )}
     </ScrollView>
+    </KeyboardScreen>
   )
 }
 
@@ -276,25 +277,24 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
   useEffect(() => { go() }, [go])
   return (
     <Section title='Its folder'>
-      {picked !== null && <Body mono>{picked}</Body>}
-      {picked !== null && !browsing && <Row><Button kind='plain' label='Change folder' onPress={() => { setBrowsing(true) }} /></Row>}
+      {picked !== null && !browsing && (
+        <List>
+          <ListRow icon='folder' title={picked.split('/').pop() || picked} detail={picked} label={`Folder ${picked}, change`} onPress={() => { setBrowsing(true) }} right={<Small color={t.accent}>Change</Small>} />
+        </List>
+      )}
       {error !== null && <Note color={t.danger}>{error}</Note>}
       {at !== null && browsing && (
-        <Card>
-          {at.path !== null && (
-            <Row>
-              <Button kind='plain' label='‹ Up' onPress={() => { at.parent === null ? go() : go(at.parent) }} />
-              <Button label='Use this folder' onPress={() => { onPick(at.path!); setBrowsing(false) }} />
-            </Row>
-          )}
+        <>
           {at.path !== null && <Small>{at.path}</Small>}
+          <List>
+            {at.path !== null && <ListRow key='..' icon='arrow-upward' title='Up' label='Up a folder' onPress={() => { at.parent === null ? go() : go(at.parent) }} />}
+            {at.dirs.map((d) => (
+              <ListRow key={d} icon='folder' chevron title={at.path === null ? d : d.split('/').pop() ?? d} label={`Open ${d}`} onPress={() => { go(d) }} />
+            ))}
+          </List>
           {at.dirs.length === 0 && <Empty>No folders in here.</Empty>}
-          {at.dirs.map((d) => (
-            <Pressable key={d} onPress={() => { go(d) }} accessibilityRole='button' accessibilityLabel={`Open ${d}`}>
-              <Text style={[styles.folder, { color: t.text }]}>📁 {at.path === null ? d : d.split('/').pop()}</Text>
-            </Pressable>
-          ))}
-        </Card>
+          {at.path !== null && <Row><Button icon='check' label='Use this folder' onPress={() => { onPick(at.path!); setBrowsing(false) }} /></Row>}
+        </>
       )}
     </Section>
   )
@@ -319,16 +319,18 @@ function LocalPicker ({ host, server, model, onPick }: { host: Host, server: str
       {servers !== null && up.length === 0 && <Empty>No model server is running on {host.info.name}. Start Ollama (ollama serve) or LM Studio’s server, or give its address.</Empty>}
       {up.map((s) => (
         <Card key={s.url}>
-          <Text style={[styles.name, { color: t.text }]}>{s.name}</Text>
-          <Small>{s.url}</Small>
+          <View>
+            <Body>{s.name}</Body>
+            <Small>{s.url}</Small>
+          </View>
           {s.models.length === 0 && <Small>No models yet (ollama pull, or load one in LM Studio).</Small>}
           <Row>
-            {s.models.map((m) => <Button key={m} kind={server === s.url && model === m ? 'primary' : 'plain'} label={m} onPress={() => { onPick(s.url, m) }} />)}
+            {s.models.map((m) => <Choice key={m} selected={server === s.url && model === m} label={m} onPress={() => { onPick(s.url, m) }} />)}
           </Row>
         </Card>
       ))}
       <Field value={url} onChangeText={setUrl} placeholder='Another server (http://127.0.0.1:8080/v1)' accessibilityLabel='Server address' autoCapitalize='none' autoCorrect={false} />
-      <Row><Button kind='plain' label='Look there' disabled={url.trim() === ''} onPress={() => { look(url.trim()) }} /></Row>
+      <Row><Button kind='plain' icon='search' label='Look there' grow={false} disabled={url.trim() === ''} onPress={() => { look(url.trim()) }} /></Row>
       {error !== null && <Note color={t.danger}>{error}</Note>}
     </Section>
   )
@@ -355,8 +357,9 @@ function CloudSettings ({ onDone }: { onDone: () => void }): ReactNode {
     }
   }
   return (
+    <KeyboardScreen>
+    <Header title='Cloud settings' onBack={onDone} />
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
-      <Row><Button kind='plain' label='Done' onPress={onDone} /></Row>
       <Section title='Anthropic API key'>
         <Small>Cloud agents run on Claude Managed Agents and bill to this key: tokens, plus the time a session runs. It stays in this phone’s key store and goes only to Anthropic.</Small>
         <Small>{has === null ? '' : has.key ? 'A key is saved.' : 'No key saved.'}</Small>
@@ -380,6 +383,7 @@ function CloudSettings ({ onDone }: { onDone: () => void }): ReactNode {
       </Section>
       {error !== null && <Note color={t.danger}>{error}</Note>}
     </ScrollView>
+    </KeyboardScreen>
   )
 }
 
@@ -387,21 +391,19 @@ function ForgetCloud (): ReactNode {
   const [list, setList] = useState<CloudAgent[]>([])
   const load = (): void => { cloud.cloudAgents().then(setList, () => {}) }
   useEffect(load, [])
+  const t = useTheme()
   if (list.length === 0) return <Empty>None.</Empty>
   return (
-    <>
+    <List>
       {list.map((a) => (
-        <Row key={a.id}>
-          <Body>{a.name}</Body>
-          <Button kind='danger' label='Forget' onPress={() => {
-            Alert.alert(`Forget ${a.name}?`, 'This phone stops listing it. Its sessions stay in your Anthropic Console.', [
-              { text: 'Cancel', style: 'cancel' },
-              { text: 'Forget', style: 'destructive', onPress: () => { cloud.forgetCloudAgent(a.id).then(load, () => {}) } }
-            ])
-          }} />
-        </Row>
+        <ListRow key={a.id} icon='cloud-queue' title={a.name} label={`Forget ${a.name}`} right={<Small color={t.danger}>Forget</Small>} onPress={() => {
+          Alert.alert(`Forget ${a.name}?`, 'This phone stops listing it. Its sessions stay in your Anthropic Console.', [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Forget', style: 'destructive', onPress: () => { cloud.forgetCloudAgent(a.id).then(load, () => {}) } }
+          ])
+        }} />
       ))}
-    </>
+    </List>
   )
 }
 
@@ -412,7 +414,5 @@ function short (path: string): string {
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 16, paddingBottom: 40, gap: 4 },
-  name: { fontSize: 16, fontWeight: '700' },
-  folder: { fontSize: 15, paddingVertical: 8 }
+  page: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, gap: space.xs }
 })

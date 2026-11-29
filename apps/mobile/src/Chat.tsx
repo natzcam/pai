@@ -3,11 +3,11 @@
 // one of your computers, what it changed there.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
 import type { ChatActions, ChatItem } from './chat'
 import type { Diff } from './hosts'
-import { Body, Button, Chip, Field, Note, Row, Small, useTheme } from './ui'
+import { Body, Button, Chip, Field, Header, Icon, IconButton, KeyboardScreen, Note, Row, Small, TOUCH, radius, space, type, useTheme } from './ui'
 
 export interface ChatProps {
   title: string
@@ -54,15 +54,14 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
   if (showDiff && diff) return <DiffView title={title} load={diff} onBack={() => { setShowDiff(false) }} />
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}>
-      <View style={[styles.bar, { borderColor: t.line }]}>
-        <Pressable onPress={onBack} accessibilityRole='button' accessibilityLabel='Back to agents' hitSlop={12}><Text style={[styles.back, { color: t.accent }]}>‹ Agents</Text></Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.title, { color: t.text }]} numberOfLines={1}>{title}</Text>
-          <Small>{busy ? (waiting > 0 ? 'waiting for you' : 'working…') : subtitle}</Small>
-        </View>
-        {diff && <Pressable onPress={() => { setShowDiff(true) }} accessibilityRole='button' accessibilityLabel='Changes' hitSlop={12}><Text style={[styles.back, { color: t.accent }]}>Changes</Text></Pressable>}
-      </View>
+    <KeyboardScreen>
+      <Header
+        title={title}
+        subtitle={busy ? (waiting > 0 ? 'waiting for you' : 'working…') : subtitle}
+        onBack={onBack}
+        backLabel='Back to agents'
+        right={diff && <Button kind='plain' icon='difference' label='Changes' grow={false} onPress={() => { setShowDiff(true) }} />}
+      />
       <ScrollView ref={scroll} contentContainerStyle={styles.items} keyboardShouldPersistTaps='handled'>
         {items.length === 0 && <Small>Say what you want done. It works in its folder, asks you before anything that needs your yes, and you can stop it any time.</Small>}
         {items.map((item) => <Item key={item.key} item={item} canAlways={canAlways === true} onAnswer={(allow, always) => { void act(async () => { await actions.approve(item.kind === 'approval' ? item.id : '', allow, always) }) }} />)}
@@ -73,12 +72,12 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
         <Field value={text} onChangeText={setText} placeholder={busy ? 'It’s working: stop it, or wait' : 'Message'} multiline accessibilityLabel='Message' style={styles.input} editable={!busy} />
         <Row>
           {busy
-            ? <Button kind='danger' label='Stop' onPress={() => { void act(actions.stop) }} />
-            : <Button label='Send' busy={sending} disabled={text.trim() === ''} onPress={() => { void send() }} />}
-          {!busy && items.length > 0 && <Button kind='plain' label='New chat' onPress={() => { void act(actions.newChat) }} />}
+            ? <Button kind='danger' icon='stop' label='Stop' onPress={() => { void act(actions.stop) }} />
+            : <Button icon='send' label='Send' busy={sending} disabled={text.trim() === ''} onPress={() => { void send() }} />}
+          {!busy && items.length > 0 && <Button kind='plain' icon='add-comment' label='New chat' onPress={() => { void act(actions.newChat) }} />}
         </Row>
       </View>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   )
 }
 
@@ -89,14 +88,16 @@ function Item ({ item, canAlways, onAnswer }: { item: ChatItem, canAlways: boole
     case 'user':
       return <View style={[styles.bubble, styles.mine, { backgroundColor: t.accent }]}><Text selectable style={[styles.text, { color: t.onAccent }]}>{item.text}</Text></View>
     case 'reply':
-      return <View style={[styles.bubble, { backgroundColor: t.card, borderColor: t.line }]}><Body>{item.text}{item.live ? ' ▍' : ''}</Body></View>
+      return <View style={[styles.bubble, { backgroundColor: t.card }]}><Body>{item.text}{item.live ? ' ▍' : ''}</Body></View>
     case 'tool':
       return (
         <Pressable onPress={() => { setOpen(!open) }} accessibilityRole='button' accessibilityLabel={`${item.name}: ${item.summary}`} style={[styles.tool, { borderColor: t.line }]}>
-          <Row gap={6}>
-            <Text style={[styles.toolName, { color: item.result === null ? t.muted : item.result.ok ? t.ok : t.danger }]}>{item.result === null ? '…' : item.result.ok ? '✓' : '✗'} {item.name}</Text>
+          <View style={styles.toolHead}>
+            <Icon name={item.result === null ? 'more-horiz' : item.result.ok ? 'check-circle' : 'error'} size={18} color={item.result === null ? t.muted : item.result.ok ? t.ok : t.danger} />
+            <Text style={[styles.toolName, { color: t.text }]}>{item.name}</Text>
             <Text style={[styles.toolSummary, { color: t.muted }]} numberOfLines={open ? undefined : 1}>{item.summary}</Text>
-          </Row>
+            <Icon name={open ? 'expand-less' : 'expand-more'} size={18} />
+          </View>
           {open && <Body mono>{item.input}</Body>}
           {open && item.result !== null && item.result.text !== '' && <Body mono muted>{item.result.text}</Body>}
         </Pressable>
@@ -108,11 +109,11 @@ function Item ({ item, canAlways, onAnswer }: { item: ChatItem, canAlways: boole
           <Body mono>{item.summary}</Body>
           {item.state === 'waiting' && (
             <>
-              <Pressable onPress={() => { setOpen(!open) }}><Small color={t.accent}>{open ? 'Hide details' : 'Show details'}</Small></Pressable>
+              <Pressable onPress={() => { setOpen(!open) }} accessibilityRole='button' hitSlop={space.md}><Small color={t.accent}>{open ? 'Hide details' : 'Show details'}</Small></Pressable>
               {open && <Body mono muted>{item.input}</Body>}
               <Row>
-                <Button label='Allow' onPress={() => { onAnswer(true) }} />
-                <Button kind='danger' label='Deny' onPress={() => { onAnswer(false) }} />
+                <Button icon='check' label='Allow' onPress={() => { onAnswer(true) }} />
+                <Button kind='danger' icon='block' label='Deny' onPress={() => { onAnswer(false) }} />
               </Row>
               {canAlways && <Button kind='plain' label={`Always allow ${item.tool} for this agent`} onPress={() => { onAnswer(true, true) }} />}
             </>
@@ -135,11 +136,7 @@ function DiffView ({ title, load, onBack }: { title: string, load: () => Promise
   useEffect(reload, [load])
   return (
     <View style={{ flex: 1 }}>
-      <View style={[styles.bar, { borderColor: t.line }]}>
-        <Pressable onPress={onBack} accessibilityRole='button' accessibilityLabel='Back to the chat' hitSlop={12}><Text style={[styles.back, { color: t.accent }]}>‹ Chat</Text></Pressable>
-        <View style={{ flex: 1 }}><Text style={[styles.title, { color: t.text }]} numberOfLines={1}>Changes · {title}</Text></View>
-        <Pressable onPress={reload} accessibilityRole='button' accessibilityLabel='Refresh' hitSlop={12}><Text style={[styles.back, { color: t.accent }]}>Refresh</Text></Pressable>
-      </View>
+      <Header title='Changes' subtitle={title} onBack={onBack} backLabel='Back to the chat' right={<IconButton icon='refresh' label='Refresh' onPress={reload} />} />
       <ScrollView contentContainerStyle={styles.items}>
         {error !== null && <Note color={t.danger}>{error}</Note>}
         {diff === null && error === null && <Small>Reading the folder…</Small>}
@@ -148,7 +145,7 @@ function DiffView ({ title, load, onBack }: { title: string, load: () => Promise
         {diff?.files.map((f) => (
           <View key={f.path} style={[styles.tool, { borderColor: t.line }]}>
             <Pressable onPress={() => { setOpen(open === f.path ? null : f.path) }} accessibilityRole='button' accessibilityLabel={f.path}>
-              <Row gap={6}><Chip label={f.status} /><Text style={[styles.toolName, { color: t.text, flexShrink: 1 }]}>{f.path}</Text></Row>
+              <View style={styles.toolHead}><Chip label={f.status} /><Text style={[styles.toolName, { color: t.text, flex: 1 }]}>{f.path}</Text><Icon name={open === f.path ? 'expand-less' : 'expand-more'} size={18} /></View>
             </Pressable>
             {open === f.path && <Patch patch={f.patch} />}
           </View>
@@ -174,18 +171,16 @@ function Patch ({ patch }: { patch: string }): ReactNode {
 }
 
 const styles = StyleSheet.create({
-  bar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
-  back: { fontSize: 16, fontWeight: '600' },
-  title: { fontSize: 17, fontWeight: '700' },
-  items: { padding: 12, gap: 8, paddingBottom: 24 },
-  bubble: { maxWidth: '88%', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8, borderWidth: StyleSheet.hairlineWidth, borderColor: 'transparent', alignSelf: 'flex-start' },
+  items: { padding: space.md, gap: space.sm, paddingBottom: space.xl },
+  bubble: { maxWidth: '88%', borderRadius: radius.lg, borderCurve: 'continuous', paddingHorizontal: space.md, paddingVertical: space.sm, alignSelf: 'flex-start' },
   mine: { alignSelf: 'flex-end' },
-  text: { fontSize: 15, lineHeight: 21 },
-  tool: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 10, padding: 8, gap: 6 },
+  text: type.body,
+  tool: { borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.md, borderCurve: 'continuous', paddingHorizontal: space.md, paddingVertical: space.sm, gap: space.sm },
+  toolHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 32 },
   toolName: { fontSize: 13, fontWeight: '700' },
-  toolSummary: { fontSize: 13, flexShrink: 1, fontFamily: 'monospace' },
-  approval: { borderWidth: 1.5, borderRadius: 12, padding: 12, gap: 8 },
-  composer: { borderTopWidth: StyleSheet.hairlineWidth, padding: 10, gap: 8 },
-  input: { minHeight: 44, maxHeight: 140 },
+  toolSummary: { ...type.mono, flex: 1 },
+  approval: { borderWidth: 1.5, borderRadius: radius.lg, borderCurve: 'continuous', padding: space.md, gap: space.sm },
+  composer: { borderTopWidth: StyleSheet.hairlineWidth, padding: space.md, gap: space.sm },
+  input: { minHeight: TOUCH, maxHeight: 140 },
   patch: { fontFamily: 'monospace', fontSize: 12, lineHeight: 17 }
 })

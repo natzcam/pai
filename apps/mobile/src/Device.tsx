@@ -1,12 +1,12 @@
 // This phone: which device it is, your other devices, its lock, and leaving.
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, Switch, View } from 'react-native'
+import { Alert, Switch, Text, View } from 'react-native'
 import { pai } from './worklet'
 import { lockWanted, setLockWanted } from './secrets'
 import { canLock } from './Lock'
 import type { Status } from './types'
-import { Body, Button, Card, Note, Row, Section, Small, useTheme } from './ui'
+import { Body, Button, Card, List, ListRow, Note, Section, Small, space, type, useTheme } from './ui'
 
 export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status) => void }): ReactNode {
   const t = useTheme()
@@ -56,26 +56,31 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
       </Section>
 
       <Section title='Your devices' count={status.devices.length}>
-        {status.devices.map((d) => (
-          <Card key={d.device}>
-            <Body>{d.name ?? 'device'}{d.device === status.device ? ' (this phone)' : ''}</Body>
-            <Small>{d.device === status.device ? 'here' : d.connected ? 'connected' : 'not connected now'} · {d.device.slice(0, 8)}…</Small>
-          </Card>
-        ))}
+        <List>
+          {status.devices.map((d) => (
+            <ListRow
+              key={d.device}
+              icon={d.device === status.device ? 'smartphone' : 'devices'}
+              title={`${d.name ?? 'device'}${d.device === status.device ? ' (this phone)' : ''}`}
+              detail={`${d.device === status.device ? 'here' : d.connected ? 'connected' : 'not connected now'} · ${d.device.slice(0, 8)}…`}
+              right={d.device !== status.device && <View accessibilityLabel={d.connected ? 'connected' : 'not connected'} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: d.connected ? t.ok : t.line }} />}
+            />
+          ))}
+        </List>
         <Small>Add another (a computer, a second phone) with `pai device invite` on a computer; remove one with `pai device remove`.</Small>
       </Section>
 
       <Section title='Lock'>
         <Card>
-          <Row>
-            <View style={{ flex: 1 }}><Body>Ask for your unlock to open pai</Body></View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <Text style={[type.headline, { flex: 1, color: t.text }]}>Ask for your unlock to open pai</Text>
             <Switch
               value={lock === true && lockable}
               disabled={!lockable || lock === null}
               onValueChange={(on) => { setLock(on); setLockWanted(on).catch(() => {}) }}
               accessibilityLabel='Ask for your unlock to open pai'
             />
-          </Row>
+          </View>
           {!lockable && <Note color={t.warn}>This phone has no screen lock, so pai can’t lock either: anyone holding it can act as you. Set a screen lock in the phone’s settings.</Note>}
         </Card>
       </Section>
@@ -83,7 +88,7 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
       <Section title='Leave'>
         <Card>
           <Small>Stop using this phone as you: it’s removed from your identity, and its keys and data are deleted.</Small>
-          <Button kind='danger' label='Leave this identity' busy={busy === 'leave'} onPress={leave} />
+          <Button kind='danger' icon='logout' label='Leave this identity' busy={busy === 'leave'} onPress={leave} />
           {error !== null && (
             <>
               <Note color={t.danger}>{error}</Note>

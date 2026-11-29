@@ -3,12 +3,12 @@
 // that's running, scanned from its QR or typed.
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import { pai } from './worklet'
 import type { Status } from './types'
-import { Body, Button, Card, Field, Note, Small, Title, useTheme } from './ui'
+import { Body, Button, Card, Field, KeyboardScreen, Note, Small, Title, radius, space, type, useTheme } from './ui'
 
 export function Join ({ onJoined }: { onJoined: (status: Status) => void }): ReactNode {
   const t = useTheme()
@@ -45,12 +45,12 @@ export function Join ({ onJoined }: { onJoined: (status: Status) => void }): Rea
   }
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardScreen>
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
         <Title>pai</Title>
         <Body muted>Your coding agents run on your computers. This phone is where you start them, talk to them, and say yes or no to what they ask.</Body>
 
-        <Card style={{ marginTop: 20 }}>
+        <Card style={{ marginTop: space.lg }}>
           <Text style={[styles.step, { color: t.text }]}>1. On a computer that runs your pai</Text>
           <Body mono>pai device invite</Body>
           <Small>It prints a pairing code and its QR. Keep pai daemon running there while this phone joins.</Small>
@@ -78,21 +78,21 @@ export function Join ({ onJoined }: { onJoined: (status: Status) => void }): Rea
             </View>
           )}
           <View style={styles.row}>
-            <Button kind='plain' label={scanning ? 'Stop scanning' : 'Scan'} disabled={!scanning && (busy || name.trim() === '')} onPress={() => { scanning ? setScanning(false) : void scan() }} />
-            <Button kind='plain' label='Paste' onPress={() => { Clipboard.getStringAsync().then((s) => { setCode(s.trim()) }, () => {}) }} />
+            <Button kind='plain' icon={scanning ? 'close' : 'qr-code-scanner'} label={scanning ? 'Stop scanning' : 'Scan'} disabled={!scanning && (busy || name.trim() === '')} onPress={() => { scanning ? setScanning(false) : void scan() }} />
+            <Button kind='plain' icon='content-paste' label='Paste' onPress={() => { Clipboard.getStringAsync().then((s) => { setCode(s.trim()) }, () => {}) }} />
             <Button label={busy ? 'Looking for your device…' : 'Join'} busy={busy} disabled={code.trim() === '' || name.trim() === ''} onPress={() => { join().catch(() => {}) }} />
           </View>
           {busy && <Small>Finding your other device over the network. This can take a minute.</Small>}
           {error !== null && <Note color={t.danger}>{error}</Note>}
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   )
 }
 
 const styles = StyleSheet.create({
-  page: { padding: 20, paddingTop: 32, gap: 8 },
-  step: { fontSize: 15, fontWeight: '600' },
-  row: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  camera: { height: 260, borderRadius: 12, overflow: 'hidden' }
+  page: { padding: space.xl, paddingTop: space.xxl, gap: space.md },
+  step: type.headline,
+  row: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+  camera: { height: 260, borderRadius: radius.md, overflow: 'hidden' }
 })

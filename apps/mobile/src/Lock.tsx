@@ -3,10 +3,10 @@
 // away. A phone with no screen lock can't, and is told so (Device tab).
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AppState, StyleSheet, View } from 'react-native'
+import { AppState, BackHandler, StyleSheet, View } from 'react-native'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { lockWanted } from './secrets'
-import { Body, Button, Note, Title, useTheme } from './ui'
+import { Body, Button, Note, Title, space, useTheme } from './ui'
 
 // How long away before it locks again.
 const AWAY = 60_000
@@ -54,6 +54,15 @@ export function Lock ({ children }: { children: ReactNode }): ReactNode {
     return () => { sub.remove() }
   }, [shouldLock, unlock])
 
+  // The app under the cover keeps its own back handlers: while covered,
+  // back leaves the app instead of moving around behind it. Added after
+  // theirs, so it's asked first.
+  useEffect(() => {
+    if (locked === false) return
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { BackHandler.exitApp(); return true })
+    return () => { sub.remove() }
+  }, [locked])
+
   // The app stays mounted under the cover, so what was typed survives a
   // lock; until the first check says, it's covered.
   return (
@@ -76,5 +85,5 @@ export function Lock ({ children }: { children: ReactNode }): ReactNode {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, justifyContent: 'center', padding: 24, gap: 16 }
+  page: { flex: 1, justifyContent: 'center', padding: space.xl, gap: space.lg }
 })

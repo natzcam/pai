@@ -23,6 +23,9 @@ importers:
       '@anthropic-ai/sdk':
         specifier: ^1.14.0
         version: 1.14.0
+      '@expo/vector-icons':
+        specifier: ^15.1.1
+        version: 15.1.1(expo-font@58.0.12(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       b4a:
         specifier: ^1.9.0
         version: 1.9.0
@@ -95,10 +98,10 @@ importers:
         version: 1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8)
       bare-link:
         specifier: ^3.3.0
-        version: 3.3.2(bare-buffer@3.7.3)
+        version: 3.3.2(bare-buffer@3.7.3)(bare-events@2.9.2)
       bare-pack:
         specifier: ^2.2.2
-        version: 2.2.5(bare-buffer@3.7.3)(bare-url@2.5.8)
+        version: 2.2.5(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8)
       jest:
         specifier: ^30.5.2
         version: 30.5.2(@types/node@26.6.11)(supports-color@8.1.1)
@@ -1039,6 +1042,13 @@ packages:
 
   '@expo/sudo-prompt@9.3.2':
     resolution: {integrity: sha512-HHQigo3rQWKMDzYDLkubN5WQOYXJJE2eNqIQC2axC2iO3mHdwnIR7FgZVvHWtBwAdzBgAP0ECp8KqS8TiMKvgw==}
+
+  '@expo/vector-icons@15.1.1':
+    resolution: {integrity: sha512-Iu2VkcoI5vygbtYngm7jb4ifxElNVXQYdDrYkT7UCEIiKLeWnQY0wf2ZhHZ+Wro6Sc5TaumpKUOqDRpLi5rkvw==}
+    peerDependencies:
+      expo-font: '>=14.0.4'
+      react: '*'
+      react-native: '*'
 
   '@expo/ws-tunnel@2.1.1':
     resolution: {integrity: sha512-Nh9AS0LvKNoO7eXbXL5SSASvDHwztosEdEwCAg40fUYBn7vD/jO1v5BCNcTCIzuvj08lMvm+VBLcvYPjmv2Z9w==}
@@ -6178,6 +6188,12 @@ snapshots:
 
   '@expo/sudo-prompt@9.3.2': {}
 
+  '@expo/vector-icons@15.1.1(expo-font@58.0.12(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0))(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)':
+    dependencies:
+      expo-font: 58.0.12(expo@58.0.26)(react-native@0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+      react: 19.3.0
+      react-native: 0.88.1(@babel/core@7.29.13(supports-color@8.1.1))(@types/react@19.3.3)(react@19.3.0)(supports-color@8.1.1)
+
   '@expo/ws-tunnel@2.1.1(typescript@5.9.3)(ws@8.23.0)':
     dependencies:
       2g: 1.0.1(typescript@5.9.3)
@@ -7424,17 +7440,6 @@ snapshots:
       - bare-url
       - react-native-b4a
 
-  bare-bundle-id@1.0.3(bare-buffer@3.7.3)(bare-bundle@1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8))(bare-url@2.5.8):
-    dependencies:
-      bare-buffer: 3.7.3
-      bare-bundle: 1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8)
-      sodium-native: 5.2.2(bare-buffer@3.7.3)(bare-url@2.5.8)
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-events
-      - bare-url
-      - react-native-b4a
-
   bare-bundle@1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8):
     optionalDependencies:
       bare-buffer: 3.7.3
@@ -7477,7 +7482,7 @@ snapshots:
       - bare-events
       - react-native-b4a
 
-  bare-lief@0.2.12(bare-buffer@3.7.3)(bare-url@2.5.8):
+  bare-lief@0.2.12(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8):
     dependencies:
       bare-assert: 1.3.0(bare-buffer@3.7.3)(bare-events@2.9.2)
       require-addon: 1.3.0(bare-url@2.5.8)
@@ -7488,10 +7493,10 @@ snapshots:
       - bare-url
       - react-native-b4a
 
-  bare-link@3.3.2(bare-buffer@3.7.3):
+  bare-link@3.3.2(bare-buffer@3.7.3)(bare-events@2.9.2):
     dependencies:
       bare-fs: 4.8.7(bare-buffer@3.7.3)
-      bare-lief: 0.2.12(bare-buffer@3.7.3)(bare-url@2.5.8)
+      bare-lief: 0.2.12(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8)
       bare-module-resolve: 1.12.6(bare-url@2.5.8)
       bare-os: 3.9.4
       bare-path: 3.1.3
@@ -7568,23 +7573,6 @@ snapshots:
     dependencies:
       bare-bundle: 1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8)
       bare-bundle-id: 1.0.3(bare-buffer@3.7.3)(bare-bundle@1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8))(bare-events@2.9.2)(bare-url@2.5.8)
-      bare-fs: 4.8.7(bare-buffer@3.7.3)
-      bare-module-traverse: 2.7.6(bare-buffer@3.7.3)(bare-url@2.5.8)
-      bare-path: 3.1.3
-      paparam: 1.15.0
-      promaphore: 1.0.0
-    optionalDependencies:
-      bare-buffer: 3.7.3
-      bare-url: 2.5.8
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-events
-      - react-native-b4a
-
-  bare-pack@2.2.5(bare-buffer@3.7.3)(bare-url@2.5.8):
-    dependencies:
-      bare-bundle: 1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8)
-      bare-bundle-id: 1.0.3(bare-buffer@3.7.3)(bare-bundle@1.12.0(bare-buffer@3.7.3)(bare-url@2.5.8))(bare-url@2.5.8)
       bare-fs: 4.8.7(bare-buffer@3.7.3)
       bare-module-traverse: 2.7.6(bare-buffer@3.7.3)(bare-url@2.5.8)
       bare-path: 3.1.3
@@ -10522,18 +10510,6 @@ snapshots:
   slugify@1.6.9: {}
 
   sodium-native@5.2.2(bare-buffer@3.7.3)(bare-events@2.9.2)(bare-url@2.5.8):
-    dependencies:
-      bare-assert: 1.3.0(bare-buffer@3.7.3)(bare-events@2.9.2)
-      require-addon: 1.3.0(bare-url@2.5.8)
-      which-runtime: 1.4.0
-    transitivePeerDependencies:
-      - bare-abort-controller
-      - bare-buffer
-      - bare-events
-      - bare-url
-      - react-native-b4a
-
-  sodium-native@5.2.2(bare-buffer@3.7.3)(bare-url@2.5.8):
     dependencies:
       bare-assert: 1.3.0(bare-buffer@3.7.3)(bare-events@2.9.2)
       require-addon: 1.3.0(bare-url@2.5.8)

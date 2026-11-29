@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View, useColorScheme } from 'react-native'
 import { StatusBar } from 'expo-status-bar'
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context'
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { pai } from './worklet'
 import type { Status } from './types'
 import { Join } from './Join'
@@ -10,7 +10,8 @@ import { Device } from './Device'
 import { onOpen, startNotifications } from './notifications'
 import { Agents } from './Agents'
 import { Lock } from './Lock'
-import { Button, DARK, LIGHT, Note, Small, ThemeContext, useTheme } from './ui'
+import { Button, DARK, Header, Icon, LIGHT, Note, Small, TOUCH, ThemeContext, radius, space, type, useBack, useTheme } from './ui'
+import type { IconName } from './ui'
 import { forgetSecrets } from './secrets'
 
 type Tab = 'agents' | 'device'
@@ -49,7 +50,7 @@ function Root (): ReactNode {
   // must not leave the app stuck: starting over forgets them.
   if (error !== null) {
     return (
-      <View style={[styles.center, { gap: 12 }]}>
+      <View style={[styles.center, { gap: space.md }]}>
         <Note color={t.danger}>pai couldn’t start: {error}</Note>
         <Button label='Try again' onPress={start} />
         <Button kind='danger' label='Forget this phone’s keys and start over' onPress={() => {
@@ -69,6 +70,10 @@ function Root (): ReactNode {
 function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) => void }): ReactNode {
   const t = useTheme()
   const [tab, setTab] = useState<Tab>('agents')
+  // An agent's chat, or a form, is open under Agents: the tabs make way.
+  const [nested, setNested] = useState(false)
+  // With the tabs gone, the screen keeps clear of the gesture bar itself.
+  const insets = useSafeAreaInsets()
   // Change events carry the status; a timer refreshes it too (devices
   // come and go without one).
   const [status, setStatus] = useState<Status>(given)
@@ -80,52 +85,57 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
   }, [])
   // A notification tapped: its chat is under Agents.
   useEffect(() => onOpen(() => { setTab('agents') }), [])
+  // Back from This phone goes to Agents, not out of the app.
+  useBack(tab === 'device' ? () => { setTab('agents') } : undefined)
+
+  const others = status.devices.length - 1
+  const line = `${status.name ?? 'phone'} · ${status.peers === 0 ? 'connecting…' : `${status.peers} connected`}${others > 0 ? '' : ' · no other device yet'}`
+  const dot = <View accessibilityLabel={status.peers === 0 ? 'Connecting' : 'Connected'} style={[styles.dot, { backgroundColor: status.peers === 0 ? t.warn : t.ok }]} />
 
   return (
     <View style={{ flex: 1 }}>
-      <View style={[styles.header, { borderColor: t.line }]}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.name, { color: t.text }]}>{status.name ?? 'pai'}</Text>
-          <Small>{status.devices.length > 1 ? `${status.devices.length - 1} other device${status.devices.length === 2 ? '' : 's'} of yours` : 'no other device yet'}</Small>
-        </View>
-        <View style={[styles.dot, { backgroundColor: status.peers === 0 ? t.warn : t.ok }]} />
-        <Small>{status.peers === 0 ? 'connecting…' : `${status.peers} connected`}</Small>
-      </View>
-      {status.problem !== null && <Note color={t.danger}>{status.problem}</Note>}
+      {status.problem !== null && <View style={styles.banner}><Note color={t.danger}>{status.problem}</Note></View>}
       {!status.running && (
-        <View style={{ gap: 8, padding: 16 }}>
+        <View style={[styles.banner, { gap: space.sm }]}>
           <Note color={t.warn}>pai isn’t running on this phone right now.</Note>
           <Button kind='plain' label='Start again' onPress={() => { pai.start().then(setStatus, () => {}) }} />
         </View>
       )}
-      {tab === 'agents' && <View style={{ flex: 1 }}><Agents /></View>}
-      {tab === 'device' && <ScrollView contentContainerStyle={styles.page}><Device status={status} onLeft={onLeft} /></ScrollView>}
-      <SafeAreaView edges={['bottom']} style={[styles.tabs, { borderColor: t.line, backgroundColor: t.card }]}>
-        <TabButton label='Agents' active={tab === 'agents'} onPress={() => { setTab('agents') }} />
-        <TabButton label='This phone' active={tab === 'device'} onPress={() => { setTab('device') }} />
-      </SafeAreaView>
+      {tab === 'agents' && <View style={{ flex: 1, paddingBottom: nested ? insets.bottom : 0 }}><Agents status={line} statusDot={dot} onNested={setNested} /></View>}
+      {tab === 'device' && (
+        <View style={{ flex: 1 }}>
+          <Header title='This phone' subtitle={line} right={dot} />
+          <ScrollView contentContainerStyle={styles.page}><Device status={status} onLeft={onLeft} /></ScrollView>
+        </View>
+      )}
+      {!nested && (
+        <SafeAreaView edges={['bottom']} style={[styles.tabs, { borderColor: t.line, backgroundColor: t.card }]}>
+          <TabButton label='Agents' icon='smart-toy' active={tab === 'agents'} onPress={() => { setTab('agents') }} />
+          <TabButton label='This phone' icon='smartphone' active={tab === 'device'} onPress={() => { setTab('device') }} />
+        </SafeAreaView>
+      )}
     </View>
   )
 }
 
-function TabButton ({ label, badge, active, onPress }: { label: string, badge?: number, active: boolean, onPress: () => void }): ReactNode {
+function TabButton ({ label, icon, active, onPress }: { label: string, icon: IconName, active: boolean, onPress: () => void }): ReactNode {
   const t = useTheme()
   return (
-    <Pressable onPress={onPress} style={styles.tab} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={badge ? `${label}, ${badge} waiting` : label}>
-      <Text style={[styles.tabText, { color: active ? t.accent : t.muted }]}>{label}</Text>
-      {badge !== undefined && badge > 0 && <Text style={[styles.badge, { backgroundColor: t.accent, color: t.onAccent }]}>{badge}</Text>}
+    <Pressable onPress={onPress} style={styles.tab} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
+      <View style={[styles.pill, { backgroundColor: active ? t.accentSoft : 'transparent' }]}>
+        <Icon name={icon} color={active ? t.accent : t.muted} size={24} />
+      </View>
+      <Text style={[type.label, { fontSize: 12, color: active ? t.text : t.muted }]}>{label}</Text>
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth },
-  name: { fontSize: 20, fontWeight: '700' },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  page: { padding: 16, paddingBottom: 40 },
-  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 12, flexDirection: 'row', gap: 6 },
-  tabText: { fontSize: 14, fontWeight: '600' },
-  badge: { fontSize: 11, fontWeight: '700', minWidth: 18, textAlign: 'center', borderRadius: 9, paddingHorizontal: 5, overflow: 'hidden' }
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.xl },
+  banner: { paddingHorizontal: space.lg, paddingTop: space.md },
+  dot: { width: 10, height: 10, borderRadius: 5, marginRight: space.lg },
+  page: { paddingHorizontal: space.lg, paddingBottom: space.xxl },
+  tabs: { flexDirection: 'row', borderTopWidth: StyleSheet.hairlineWidth, paddingTop: space.md, paddingBottom: space.sm },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xs, minHeight: TOUCH },
+  pill: { width: 64, height: 32, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' }
 })
