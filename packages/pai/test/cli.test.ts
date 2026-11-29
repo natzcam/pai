@@ -1,4 +1,4 @@
-import { readFile, stat } from 'node:fs/promises'
+import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
@@ -6,15 +6,18 @@ import { run } from '../src/cli/main.js'
 import { useTestnet, waitFor } from './helpers.js'
 
 // Runs `pai <args>` in-process; `signal` stops a daemon.
-function cli (args: string[], opts: { cwd: string, signal?: AbortSignal, tty?: boolean }): { done: Promise<number>, out: () => string, err: () => string } {
+// `input`: typed at a terminal (stdin is one then).
+function cli (args: string[], opts: { cwd: string, signal?: AbortSignal, tty?: boolean, env?: NodeJS.ProcessEnv, input?: string }): { done: Promise<number>, out: () => string, err: () => string } {
   let out = ''
   let err = ''
+  const stdin = Object.assign(new PassThrough(), { isTTY: opts.input !== undefined })
+  if (opts.input !== undefined) stdin.write(opts.input)
   const done = run(args, {
     cwd: opts.cwd,
-    env: {},
+    env: opts.env ?? {},
     stdout: { write: (s: string) => { out += s } },
     stderr: { write: (s: string) => { err += s }, isTTY: opts.tty === true },
-    stdin: new PassThrough(),
+    stdin,
     ...(opts.signal ? { signal: opts.signal } : {})
   })
   return { done, out: () => out, err: () => err }
@@ -82,6 +85,68 @@ describe('pai', () => {
     stop.abort()
     expect(await daemon.done).toBe(0)
   }, 90_000)
+
+  it('at a terminal, init finds the agents here, asks how to host, and starts the daemon', async () => {
+    const cwd = await tempdir('cwd')
+    const home = join(await tempdir('home'), 'pai')
+    const bin = await tempdir('bin')
+    for (const b of ['claude', 'gemini']) {
+      await writeFile(join(bin, b), '#!/bin/sh\n')
+      await chmod(join(bin, b), 0o755)
+    }
+    const a = join(cwd, 'a')
+    const b = join(cwd, 'b')
+    await mkdir(a)
+    await mkdir(b)
+    const stop = new AbortController()
+    later(async () => { stop.abort() })
+    // A folder that isn't one is asked again.
+    const init = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: bin }, input: `desk\nnope\na, ${b}\nagents-claude\n`, signal: stop.signal })
+    await waitFor(() => init.out().includes('hosting agents'), 20_000, 'daemon up')
+    expect(init.out()).toMatch(/✓ Claude Code +claude/)
+    expect(init.out()).toMatch(/· Codex +not found/)
+    expect(init.out()).toMatch(/not supported by pai yet: Gemini CLI/)
+    expect(init.out()).toMatch(/nope isn't a folder/)
+    expect(init.out()).toMatch(/CLAUDE_CONFIG_DIR=.*agents-claude claude/)
+    expect(init.out()).toContain(`folders: ${a}, ${b}`)
+    expect(JSON.parse(await readFile(join(home, 'setup.json'), 'utf-8'))).toEqual({ pai: 'setup/1', roots: [a, b], claudeConfig: join(cwd, 'agents-claude') })
+    expect(JSON.parse(await readFile(join(home, 'identity.json'), 'utf-8'))).toMatchObject({ name: 'desk' })
+    stop.abort()
+    expect(await init.done).toBe(0)
+
+    // pai daemon hosts as init set it up.
+    const again = new AbortController()
+    later(async () => { again.abort() })
+    const daemon = cli(['daemon', '--home', home, ...net()], { cwd: b, signal: again.signal })
+    await waitFor(() => daemon.out().includes('hosting agents'), 20_000, 'daemon up')
+    expect(daemon.out()).toContain(`folders: ${a}, ${b}`)
+    again.abort()
+    expect(await daemon.done).toBe(0)
+  }, 60_000)
+
+  it('Ctrl-C while init asks stops it, with no identity made', async () => {
+    const cwd = await tempdir('cwd')
+    const home = join(await tempdir('home'), 'pai')
+    const stop = new AbortController()
+    const init = cli(['init', '--home', home], { cwd, input: '', signal: stop.signal })
+    await waitFor(() => init.out().includes('name, as the phone shows it'), 10_000, 'asking')
+    stop.abort()
+    expect(await init.done).toBe(130)
+    await expect(stat(join(home, 'identity.json'))).rejects.toThrow()
+  })
+
+  it('init with --claude-config still asks for folders, and a bad config folder makes no identity', async () => {
+    const cwd = await tempdir('cwd')
+    const home = join(await tempdir('home'), 'pai')
+    const sub = join(cwd, 'sub')
+    await mkdir(sub)
+    await writeFile(join(cwd, 'file'), '')
+    const bad = cli(['init', '--home', home, '--claude-config', join(cwd, 'file')], { cwd, input: 'desk\nsub\n' })
+    expect(await bad.done).toBe(1)
+    expect(bad.err()).toMatch(/Can't make the Claude Code config folder/)
+    expect(bad.out()).toMatch(/Folders the agents may work in/)
+    await expect(stat(join(home, 'identity.json'))).rejects.toThrow()
+  })
 
   it('explains unknown commands, bad flags and a missing identity', async () => {
     const cwd = await tempdir('cwd')

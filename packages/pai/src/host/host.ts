@@ -22,13 +22,13 @@
 
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { access, appendFile, constants, mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import type { Server, Socket } from 'node:net'
 import { hostname, tmpdir } from 'node:os'
-import { delimiter, join, resolve, sep } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { PaiRpcError } from '../errors.js'
-import { atomicWrite, readJson } from '../util/files.js'
+import { atomicWrite, onPath, readJson } from '../util/files.js'
 import { killGroup } from '../util/spawn.js'
 import { APPROVER_SCRIPT } from './approver.js'
 import { claudeTurn } from './claude.js'
@@ -713,14 +713,6 @@ async function answers (path: string): Promise<boolean> {
     conn.once('connect', () => { conn.destroy(); resolve(true) })
     conn.once('error', () => { resolve(false) })
   })
-}
-
-async function onPath (bin: string, path: string | undefined): Promise<boolean> {
-  if (bin.includes('/')) return await access(bin, constants.X_OK).then(() => true, () => false)
-  for (const dir of (path ?? '').split(delimiter)) {
-    if (dir && await access(join(dir, bin), constants.X_OK).then(() => true, () => false)) return true
-  }
-  return false
 }
 
 function str (p: Record<string, unknown>, key: string, max = 200): string {

@@ -2,9 +2,11 @@
 // or join your identity, add and remove devices (your phone, another
 // computer), and run the daemon that hosts the agents.
 
+import { mkdir, stat } from 'node:fs/promises'
 import type { Readable } from 'node:stream'
-import { hostname } from 'node:os'
-import { resolve } from 'node:path'
+import { homedir, hostname } from 'node:os'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import QRCode from 'qrcode'
 import type { BootstrapNode } from 'hyperdht'
@@ -13,8 +15,9 @@ import { createIdentity, joinDevice } from '../identity.js'
 import { Pai } from '../node.js'
 import { loadKeyPair } from '../store/key-file.js'
 import { lockStorage } from '../util/lock.js'
-import type { Env } from './config.js'
-import { CliError, daemonConnection, ensureToken, hasIdentity, homeDir, readIdentity, removeDaemonAddress, writeDaemonAddress, writeIdentity } from './config.js'
+import type { Env, Setup } from './config.js'
+import { CliError, daemonConnection, ensureToken, hasIdentity, homeDir, readIdentity, readSetup, removeDaemonAddress, writeDaemonAddress, writeIdentity, writeSetup } from './config.js'
+import { describe, detect } from './detect.js'
 import { control, devicesOf, startControl } from './control.js'
 import type { DeviceList } from './control.js'
 
@@ -34,6 +37,14 @@ Set up this computer (once)
                               this computer joins your identity instead,
                               with a code from \`pai device invite\` on one
                               of your running devices
+                              At a terminal, init shows the agents it finds
+                              here (Claude Code, Codex, Ollama, LM Studio,
+                              ...), asks for the folders the agents may work
+                              in and their Claude Code config folder, keeps
+                              that for \`pai daemon\`, and starts it.
+       [--root <dir>] [--claude-config <dir>]
+                              those answers as flags (not at a terminal:
+                              kept for \`pai daemon\`, which isn't started)
 
 Your devices (through the running daemon)
   device invite [--hours <h>] a one-use pairing code (and, at a terminal,
@@ -51,12 +62,13 @@ Run it
                               Codex in folders you allow, and local models
                               (Ollama, LM Studio)
          [--root <dir>]       a folder the agents may work in (repeat for
-                              more; default: the folder you run it in)
+                              more; default: init's, or else the folder
+                              you run it in)
          [--claude-config <dir>]
                               the agents' own Claude Code config folder, so
                               they don't use your settings, hooks and
                               CLAUDE.md (log in once: CLAUDE_CONFIG_DIR=<dir>
-                              claude)
+                              claude; default: init's, or else yours)
 
 Everywhere
   --home <dir>                this computer's pai folder (default ~/.pai,
@@ -116,10 +128,35 @@ export async function run (argv: string[], io: CliIo): Promise<number> {
   }
 }
 
+// At a terminal, init asks how this computer hosts, then runs the daemon.
 async function init (flags: Flags, io: CliIo): Promise<number> {
   const home = homeDir(flags.home, io)
   if (await hasIdentity(home)) throw new CliError(`${home} already has an identity (delete it to start over)`)
-  const name = (flags.name ?? hostname()).trim().slice(0, 200) || 'computer'
+  let name = cleanName(flags.name ?? hostname()) || 'computer'
+  let roots = flags.root === undefined ? null : await folders(flags.root, io)
+  let claudeConfig = flags['claude-config'] === undefined ? null : expand(flags['claude-config'], io)
+  const interactive = io.stdin.isTTY === true
+  if (interactive) {
+    const found = await detect(io.env.PATH)
+    io.stdout.write(describe(found) + '\n')
+    const ask = asker(io)
+    try {
+      if (flags.name === undefined) name = cleanName(await ask(`This computer's name, as the phone shows it [${name}]: `) ?? '') || name
+      roots ??= await askFolders(ask, io)
+      if (claudeConfig === null && found.harnesses[0]!.ready) {
+        io.stdout.write('Claude Code agents can have a config folder of their own, so they don\'t run your settings, hooks and CLAUDE.md.\n')
+        const answer = (await ask('Their folder (empty: they use yours) []: '))?.trim()
+        if (answer) claudeConfig = expand(answer, io)
+      }
+    } finally {
+      ask.close()
+    }
+  }
+  const setup: Setup | null = interactive || roots !== null || claudeConfig !== null ? { roots: roots ?? await folders(['.'], io), claudeConfig } : null
+  // Before the identity, so a bad folder leaves nothing half made.
+  if (claudeConfig !== null) {
+    await mkdir(claudeConfig, { recursive: true }).catch((err: Error) => { throw new CliError(`Can't make the Claude Code config folder ${claudeConfig}: ${err.message}`) })
+  }
   const keyPair = await loadKeyPair(home)
   const unlock = await lock(home)
   try {
@@ -137,8 +174,70 @@ async function init (flags: Flags, io: CliIo): Promise<number> {
   } finally {
     await unlock()
   }
-  io.stdout.write(`Kept in ${home}: keep it private.\nNext: run \`pai daemon\`, then \`pai device invite\` for the phone app's Join.\n`)
-  return 0
+  if (setup) await writeSetup(home, setup)
+  io.stdout.write(`Kept in ${home}: keep it private.\n`)
+  if (claudeConfig !== null) io.stdout.write(`Log the agents' Claude Code in once: CLAUDE_CONFIG_DIR=${claudeConfig} claude\n`)
+  if (!interactive) {
+    io.stdout.write(`Next: run \`pai daemon\`, then \`pai device invite\` for the phone app's Join.\n`)
+    return 0
+  }
+  io.stdout.write('\nStarting pai daemon (Ctrl-C stops it; `pai daemon` starts it again).\n')
+  return await daemon(flags, io)
+}
+
+type Ask = ((prompt: string) => Promise<string | null>) & { close: () => void }
+
+// Reads answers a line at a time; null once the input ends. Ctrl-C (the
+// abort signal) stops init.
+function asker (io: CliIo): Ask {
+  const rl = createInterface({ input: io.stdin, terminal: false })
+  const lines = rl[Symbol.asyncIterator]()
+  const ask = async (prompt: string): Promise<string | null> => {
+    if (io.signal?.aborted) throw new CliError('Stopped', 130)
+    io.stdout.write(prompt)
+    let onAbort = (): void => {}
+    const stopped = new Promise<never>((_resolve, reject) => {
+      onAbort = () => { reject(new CliError('Stopped', 130)) }
+      io.signal?.addEventListener('abort', onAbort, { once: true })
+    })
+    try {
+      const next = await Promise.race([lines.next(), stopped])
+      return next.done === true ? null : String(next.value)
+    } finally {
+      io.signal?.removeEventListener('abort', onAbort)
+    }
+  }
+  return Object.assign(ask, { close: () => { rl.close() } })
+}
+
+async function askFolders (ask: Ask, io: CliIo): Promise<string[]> {
+  for (;;) {
+    const answer = (await ask(`Folders the agents may work in, comma-separated [${io.cwd}]: `))?.trim()
+    try {
+      return await folders(answer ? answer.split(',').map((f) => f.trim()).filter(Boolean) : ['.'], io)
+    } catch (err) {
+      if (answer === undefined) throw err
+      io.stdout.write(`${(err as Error).message}\n`)
+    }
+  }
+}
+
+// Each an existing folder, as an absolute path.
+async function folders (dirs: string[], io: CliIo): Promise<string[]> {
+  const all = dirs.map((d) => expand(d, io))
+  for (const dir of all) {
+    const ok = await stat(dir).then((s) => s.isDirectory(), () => false)
+    if (!ok) throw new CliError(`${dir} isn't a folder`, 2)
+  }
+  return [...new Set(all)]
+}
+
+function expand (path: string, io: CliIo): string {
+  return resolve(io.cwd, path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
+}
+
+function cleanName (name: string): string {
+  return name.trim().slice(0, 200)
 }
 
 async function id (flags: Flags, io: CliIo): Promise<number> {
@@ -189,6 +288,10 @@ async function device (args: string[], flags: Flags, io: CliIo): Promise<number>
 async function daemon (flags: Flags, io: CliIo): Promise<number> {
   const home = homeDir(flags.home, io)
   const { keys, name } = await readIdentity(home)
+  // The flags, read as init reads them, win over init's setup.
+  const setup = flags.root !== undefined && flags['claude-config'] !== undefined ? null : await readSetup(home)
+  const roots = flags.root !== undefined ? await folders(flags.root, io) : setup?.roots ?? [io.cwd]
+  const claudeConfig = flags['claude-config'] !== undefined ? expand(flags['claude-config'], io) : setup?.claudeConfig ?? undefined
   const pai = new Pai({ storage: home, keys, ...bootstrapOf(flags) })
   try {
     await pai.ready()
@@ -201,12 +304,12 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   try {
     host = new Host({
       storage: home,
-      roots: (flags.root ?? ['.']).map((r) => resolve(io.cwd, r)),
+      roots,
       env: io.env,
       name,
       device: pai.device,
       isDevice: (d) => pai.devices().some((x) => x.device === d),
-      ...(flags['claude-config'] !== undefined ? { claudeConfigDir: resolve(io.cwd, flags['claude-config']) } : {})
+      ...(claudeConfig !== undefined ? { claudeConfigDir: claudeConfig } : {})
     })
     await host.open().catch((err: Error) => { throw new CliError(`Can't start the host: ${err.message}`) })
     pai.addService(host)
@@ -215,7 +318,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
     const list = devicesOf(pai)
     io.stdout.write(`pai is hosting agents for your phone, as ${name}\n`)
     io.stdout.write(`identity: ${list.identity}\ndevice: ${list.device}\n`)
-    io.stdout.write(`folders: ${(flags.root ?? ['.']).map((r) => resolve(io.cwd, r)).join(', ')}\n`)
+    io.stdout.write(`folders: ${roots.join(', ')}\n`)
     if (list.devices.length === 1) io.stdout.write('No phone yet: run `pai device invite` in another terminal, and Join with the code in the pai app.\n')
     let told = pai.problem
     pai.on('change', () => {
