@@ -16,6 +16,10 @@ its own login, side by side. Phone and computer reach each other directly
 over [Holepunch](https://holepunch.to/), even behind home routers, as
 devices of one identity: yours. Nothing of pai's sits in between.
 
+pai is open source under the [Apache-2.0](LICENSE) license: the app, the
+daemon and everything between them are in this repository, so you can read
+exactly what runs on your phone and your computers, and build it yourself.
+
 ```sh
 pai init                        # on your computer, once
 pai daemon --root ~/code        # agents may work in ~/code
@@ -145,6 +149,19 @@ How it works is in [DESIGN.md](DESIGN.md); what may come next, in
 [apps/mobile/README.md](apps/mobile/README.md). CI
 (`.github/workflows/ci.yml`) runs all the tests, and builds the Android app.
 
+## Contributing
+
+Issues and pull requests are welcome at
+[github.com/natzcam/pai](https://github.com/natzcam/pai). For anything
+bigger than a fix, open an issue first so we can agree on the shape.
+Before a pull request, run `pnpm typecheck` and `pnpm test`; CI runs the
+same. Keep docs and comments about how things work now.
+
+Found a security problem? Please don't open a public issue: report it
+privately through the repository's
+[security advisories](https://github.com/natzcam/pai/security/advisories/new).
+
 ## License
 
-Apache-2.0. See [LICENSE](./LICENSE).
+Apache-2.0. See [LICENSE](./LICENSE). Contributions are under the same
+license.
