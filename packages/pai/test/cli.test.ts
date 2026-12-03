@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it } from 'vitest'
@@ -120,6 +120,42 @@ describe('pai', () => {
     const daemon = cli(['daemon', '--home', home, ...net()], { cwd: b, signal: again.signal })
     await waitFor(() => daemon.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(daemon.out()).toContain(`folders: ${a}, ${b}`)
+    again.abort()
+    expect(await daemon.done).toBe(0)
+  }, 60_000)
+
+  it('with no folder named, the agents get the pai folder\'s workspace', async () => {
+    const cwd = await tempdir('cwd')
+    const home = join(await tempdir('home'), 'pai')
+    const workspace = join(home, 'workspace')
+    const stop = new AbortController()
+    later(async () => { stop.abort() })
+    const init = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n\n', signal: stop.signal })
+    await waitFor(() => init.out().includes('hosting agents'), 20_000, 'daemon up')
+    expect(init.out()).toContain(`comma-separated [${workspace}]`)
+    expect(init.out()).toContain(`folders: ${workspace}`)
+    expect((await stat(workspace)).isDirectory()).toBe(true)
+    stop.abort()
+    expect(await init.done).toBe(0)
+
+    // Deleted since init saved it, it's made again.
+    await rm(workspace, { recursive: true })
+    const back = new AbortController()
+    later(async () => { back.abort() })
+    const restart = cli(['daemon', '--home', home, ...net()], { cwd, signal: back.signal })
+    await waitFor(() => restart.out().includes('hosting agents'), 20_000, 'daemon up')
+    expect((await stat(workspace)).isDirectory()).toBe(true)
+    back.abort()
+    expect(await restart.done).toBe(0)
+
+    // Without init's setup, the daemon makes and uses it too.
+    const bare = join(await tempdir('home'), 'pai')
+    expect(await cli(['init', '--home', bare], { cwd }).done).toBe(0)
+    const again = new AbortController()
+    later(async () => { again.abort() })
+    const daemon = cli(['daemon', '--home', bare, ...net()], { cwd, signal: again.signal })
+    await waitFor(() => daemon.out().includes('hosting agents'), 20_000, 'daemon up')
+    expect(daemon.out()).toContain(`folders: ${join(bare, 'workspace')}`)
     again.abort()
     expect(await daemon.done).toBe(0)
   }, 60_000)
