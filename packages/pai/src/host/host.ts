@@ -112,7 +112,9 @@ const NOTIFY_AFTER = 15_000
 const MAX_PHONES = 16
 
 interface Pending { agent: string, tool: string, resolve: (v: Verdict) => void }
-interface Running { abort: AbortController, token: string, mcp: string, ended?: Promise<void> }
+// `quiet`: a turn of a group or a workflow (work/worker.ts), whose end
+// isn't the person's to hear about (its group or run tells them).
+interface Running { abort: AbortController, token: string, mcp: string, quiet: boolean, ended?: Promise<void> }
 
 export class Host {
   readonly #opts: HostOptions
@@ -139,6 +141,10 @@ export class Host {
   // Agents whose new chat waits for the running turn to end, so nothing
   // of that turn comes after it.
   #clearing = new Set<string>()
+  // In-process listeners to every event (work/worker.ts).
+  #listeners = new Set<(e: HostEvent) => void>()
+  // Agents whose quiet turn just ended: its done isn't pushed.
+  #quietDone = new Set<string>()
 
   constructor (opts: HostOptions) {
     this.#opts = opts
@@ -254,6 +260,11 @@ export class Host {
     return [...this.#agents.values()]
   }
 
+  // Whether the agent is in a turn now.
+  busy (id: string): boolean {
+    return this.#running.has(id)
+  }
+
   #view (a: HostAgent): HostAgent & { busy: boolean, waiting: number } {
     const waiting = [...this.#pending.values()].filter((p) => p.agent === a.id).length
     return { ...a, busy: this.#running.has(a.id), waiting }
@@ -319,13 +330,14 @@ export class Host {
 
   // ---- chats ----
 
-  // Starts a turn: the agent's next message. One turn at a time.
-  send (id: string, text: string): void {
+  // Starts a turn: the agent's next message. One turn at a time. Returns
+  // the `user` event's sequence number (the turn's events come after it).
+  send (id: string, text: string, opts: { quiet?: boolean } = {}): number {
     const a = this.#agent(id)
     if (this.#closed) throw new Error('The host is shutting down')
     if (this.#running.has(id)) throw PaiRpcError.busy(`${a.name} is still working: wait, or stop it`)
     if (!text.trim()) throw PaiRpcError.invalidParams('Say something', 'text')
-    const run: Running = { abort: new AbortController(), token: randomBytes(16).toString('hex'), mcp: join(this.#dir, `mcp-${randomBytes(6).toString('hex')}.json`) }
+    const run: Running = { abort: new AbortController(), token: randomBytes(16).toString('hex'), mcp: join(this.#dir, `mcp-${randomBytes(6).toString('hex')}.json`), quiet: opts.quiet === true }
     this.#running.set(a.id, run)
     this.#tokens.set(run.token, a.id)
     const user = this.#emit({ agent: a.id, kind: 'user', text })
@@ -345,9 +357,17 @@ export class Host {
         this.#pending.delete(pid)
       }
       void unlink(run.mcp).catch(() => {})
+      if (run.quiet) this.#quietDone.add(a.id)
       this.#emit({ agent: a.id, kind: 'done', ok: end.error === null, why: end.error, cost: end.cost })
       if (this.#clearing.delete(a.id)) this.#emit({ agent: a.id, kind: 'cleared' })
     })()
+    return user.seq
+  }
+
+  // Calls `fn` with each event as it happens; returns how to stop.
+  onEvent (fn: (e: HostEvent) => void): () => void {
+    this.#listeners.add(fn)
+    return () => { this.#listeners.delete(fn) }
   }
 
   stop (id: string): void {
@@ -519,6 +539,7 @@ export class Host {
   // turn they didn't stop) becomes a notification unless the phone has
   // read on past it by then.
   #notable (e: HostEvent): void {
+    if (e.kind === 'done' && this.#quietDone.delete(e.agent)) return
     if (this.#phones.size === 0 || this.#closed) return
     if (e.kind !== 'approval' && !(e.kind === 'done' && e.why !== 'Stopped')) return
     const timer = setTimeout(() => {
@@ -527,6 +548,13 @@ export class Host {
     }, this.#opts.notifyAfter ?? NOTIFY_AFTER)
     timer.unref()
     this.#timers.add(timer)
+  }
+
+  // Tells the phones something that needs the person, now (a workflow
+  // waiting for their yes: work/worker.ts).
+  async notify (body: string): Promise<void> {
+    if (this.#phones.size === 0 || this.#closed) return
+    await this.#send({ body })
   }
 
   async #push (e: HostEvent): Promise<void> {
@@ -542,6 +570,10 @@ export class Host {
       if (this.#running.has(e.agent)) return
       note = { body: e.ok ? `${a.name} on ${this.#name} is done` : `${a.name} on ${this.#name} stopped: open pai to see why`, agent: a.id }
     } else return
+    await this.#send(note)
+  }
+
+  async #send (note: Note): Promise<void> {
     // Phones no longer the identity's are forgotten first.
     let changed = false
     for (const device of [...this.#phones.keys()]) {
@@ -662,6 +694,11 @@ export class Host {
       this.#saving = this.#saving.then(async () => { await appendFile(file, JSON.stringify(event) + '\n') }).catch(() => {})
     }
     for (const w of [...this.#waiters]) w()
+    for (const fn of [...this.#listeners]) {
+      try {
+        fn(event)
+      } catch {}
+    }
     this.#notable(event)
     return event
   }

@@ -6,7 +6,7 @@ export const PROTOCOL = 'pai/v1'
 
 // The pai protocol version this build speaks: what goes over a connection
 // and how it's checked. Two devices speak only on the same version.
-export const PAI_VERSION = 1
+export const PAI_VERSION = 2
 
 // Sent once in each direction when the pai/v1 channel opens.
 export interface ChannelHandshake {

@@ -15,6 +15,7 @@ import { createIdentity, joinDevice } from '../identity.js'
 import { Pai } from '../node.js'
 import { loadKeyPair } from '../store/key-file.js'
 import { lockStorage } from '../util/lock.js'
+import { Worker } from '../work/worker.js'
 import type { Env, Setup } from './config.js'
 import { CliError, daemonConnection, ensureToken, hasIdentity, homeDir, readIdentity, readSetup, removeDaemonAddress, writeDaemonAddress, writeIdentity, writeSetup } from './config.js'
 import { describe, detect } from './detect.js'
@@ -314,6 +315,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   }
   let host: Host | null = null
   let ctl: { url: string, close: () => Promise<void> } | null = null
+  let worker: Worker | null = null
   try {
     host = new Host({
       storage: home,
@@ -326,6 +328,11 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
     })
     await host.open().catch((err: Error) => { throw new CliError(`Can't start the host: ${err.message}`) })
     pai.addService(host)
+    // Runs this computer's agents' turns in group chats and workflows.
+    const jobs = new Worker({ device: pai.device, host, work: () => pai.work })
+    worker = jobs
+    pai.on('work', () => { jobs.check() })
+    jobs.check()
     ctl = await startControl(pai, await ensureToken(home))
     await writeDaemonAddress(home, { url: ctl.url, pid: process.pid })
     const list = devicesOf(pai)
@@ -342,6 +349,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
     })
     await aborted(io.signal)
   } finally {
+    worker?.stop()
     await removeDaemonAddress(home, process.pid)
     await ctl?.close()
     await host?.close()

@@ -16,6 +16,8 @@ export type DeviceOp =
   | { type: 'device.add', device: string, writer: string, name?: string }
   | { type: 'device.remove', device: string }
   | { type: 'device.hello' }
+  // The identity's work base (work/base.ts): the first one named wins.
+  | { type: 'work.base', key: string }
 
 export type Op = DeviceOp & { at: number }
 
@@ -39,6 +41,10 @@ export interface Devices {
   // Every writer a device has ever had, removed ones too: none of them
   // can be a device's writer again.
   deviceWriters: string[]
+  // The key of the identity's work base, once a device has made one.
+  work: string | null
+  // The device that made the identity.
+  creator: string | null
 }
 
 // Folds `nodes` into `view`. Only the base's bootstrap writer may `init`;
@@ -74,6 +80,10 @@ async function applyOp (op: Op, writer: string, view: View, host: Host, bootstra
       await view.put(`writer/${op.writer}`, op.device)
       await view.put(`device/${op.device}`, { device: op.device, writer: op.writer, name: op.name ?? null, addedBy: author, at: op.at } satisfies DeviceRecord)
       await host.addWriter(Buffer.from(op.writer, 'hex'), { indexer: false })
+      return
+    }
+    case 'work.base': {
+      if (await view.get('work') === null) await view.put('work', { key: op.key, by: author, at: op.at })
       return
     }
     case 'device.hello': {
@@ -140,7 +150,9 @@ export async function readDevices (view: View): Promise<Devices> {
     devices,
     removed,
     signers: await keys(view, 'signer/'),
-    deviceWriters: await keys(view, 'writer/')
+    deviceWriters: await keys(view, 'writer/'),
+    work: (await view.get('work'))?.value.key ?? null,
+    creator: (await view.get('meta'))?.value.by ?? null
   }
 }
 
@@ -164,6 +176,8 @@ export function parseOp (value: unknown): Op | null {
       return isId(v.device) ? v as Op : null
     case 'device.hello':
       return v as Op
+    case 'work.base':
+      return isId(v.key) ? v as Op : null
     default:
       return null
   }

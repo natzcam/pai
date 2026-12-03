@@ -90,6 +90,14 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    and result). A permission request is a card with Allow, Deny and "Always
    allow <tool> for this agent". Stop ends the turn, New chat starts fresh,
    and Changes shows git's diff of its folder.
+7. **Groups:** a group chat with several of your agents, on any of your
+   computers or in the cloud. @mention an agent to ask it; it answers in
+   the thread, and can @mention another to hand the work on.
+8. **Workflows:** your agents in a chain. Each step is an agent with a
+   prompt, a review that sends an earlier step back until it approves, or
+   a question for you. Each step gets the step before's reply and what it
+   changed, and runs on the computer that hosts its agent, so a run goes
+   on with the app closed.
 6. **Notifications:** the app asks once, the first time it matters. Then
    when an agent needs your yes or is done and you haven't seen it in its
    chat, its computer sends a notification through Expo Push. It names the

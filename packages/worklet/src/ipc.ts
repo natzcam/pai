@@ -1,7 +1,8 @@
 // The app's line to the worklet: newline-delimited JSON over the
 // worklet's IPC stream. The app sends requests, `{ id, method, params }`;
 // the worklet answers each with `{ id, result }` or `{ id, error }`, and
-// tells of changes on its own: `{ event: 'change', status }`.
+// tells of changes on its own: `{ event: 'change', status }`, and
+// `{ event: 'work' }` when the identity's groups or workflows change.
 //
 // The first request is `init` with `{ dir, secrets }` (the app's folder for
 // pai, the keys it keeps if the phone has joined, and optionally DHT
@@ -26,6 +27,9 @@ const METHODS: Record<string, (node: PhoneNode, p: Params) => Promise<unknown> |
   join: async (n, p) => await n.join(p.code as string, p.name as string),
   hosts: async (n) => await n.hosts(),
   host: async (n, p) => await n.host(p.device as string, p.method as string, p.params),
+  work: (n) => n.work(),
+  messages: async (n, p) => await n.messages(p.group as string, typeof p.after === 'number' ? p.after : undefined),
+  change: async (n, p) => { await n.change(p.op as never); return null },
   leave: async (n) => { await n.leave(); return n.status() },
   wipe: async (n) => { await n.wipe(); return n.status() }
 }
@@ -63,6 +67,7 @@ export function serve (stream: Duplex, make: (opts: PhoneNodeOptions) => PhoneNo
       }
       node = fresh
       fresh.on('change', () => { send({ event: 'change', status: fresh.status() }) })
+      fresh.on('work', () => { send({ event: 'work' }) })
       return fresh.status()
     }
     const fn = Object.hasOwn(METHODS, method) ? METHODS[method] : undefined

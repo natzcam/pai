@@ -10,3 +10,7 @@ export { Host, AGENT_HARNESSES, AGENT_MODES, HOST_METHODS, HOST_PREFIX } from '.
 export type { AgentHarness, AgentMode, HostAgent, HostEvent, HostOptions } from './host/host.js'
 export { PaiConnectionError, PaiRpcError } from './errors.js'
 export { run } from './cli/main.js'
+export { WorkBase } from './work/base.js'
+export { Worker } from './work/worker.js'
+export { mentioned, verdict, MAX_HOPS } from './work/state.js'
+export type { Flow, Group, Job, Member, Message, Run, RunState, Step, StepResult, Work, WorkOp } from './work/state.js'

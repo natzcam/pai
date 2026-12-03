@@ -5,7 +5,9 @@
 // MAC only its devices can make. A device that proves it gets the
 // identity's base replicated (the list of its devices), and once that list
 // names it, its calls: JSON-RPC over the pai/v1 channel, answered by the
-// services added here (a host's agents: host/host.ts).
+// services added here (a host's agents: host/host.ts). Each device also
+// keeps a replica of the identity's work base (work/base.ts): its group
+// chats and workflows.
 
 import { EventEmitter } from 'node:events'
 import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto'
@@ -28,6 +30,7 @@ import { RpcConnection } from './protocol/rpc.js'
 import { loadKeyPair } from './store/key-file.js'
 import { lockStorage } from './util/lock.js'
 import { hex, isId } from './util/replica.js'
+import { WorkBase } from './work/base.js'
 
 export interface PaiOptions {
   // The device's folder: its key pair (agent.key), its store, and what its
@@ -70,6 +73,13 @@ export class Pai extends EventEmitter {
   #unlock: (() => Promise<void>) | null = null
   #store: Corestore | null = null
   #own: DeviceBase | null = null
+  #work: WorkBase | null = null
+  #syncingWork: Promise<void> | null = null
+  #workAgain = false
+  // Since when this device has been connected to another of its identity,
+  // without a break (null: it isn't), and the look at the work base due then.
+  #peerSince: number | null = null
+  #peerTimer: NodeJS.Timeout | null = null
   #swarm: Hyperswarm | null = null
   // Pairing codes out from here, by their topic (hex): in memory only (a
   // restart drops them), answered while this device runs.
@@ -113,6 +123,12 @@ export class Pai extends EventEmitter {
     swarm.join(this.#topic, { server: true, client: true })
     this.#changed()
     await swarm.flush()
+    // Another device's joining can mean this one can join the work base.
+    this.on('change', () => {
+      this.#watchPeers()
+      this.#syncWork()
+    })
+    this.#syncWork()
   }
 
   // This device's Noise key.
@@ -145,6 +161,23 @@ export class Pai extends EventEmitter {
 
   get writable (): boolean {
     return this.#own?.writable === true
+  }
+
+  // The identity's work base, once this device has it (emits 'work' when
+  // it changes, or when it first opens).
+  get work (): WorkBase | null {
+    return this.#work
+  }
+
+  // Resolves once this device can write to the work base.
+  async workReady (timeout = 30_000): Promise<WorkBase> {
+    const end = Date.now() + timeout
+    for (;;) {
+      if (this.#work?.writable === true) return this.#work
+      if (this.#closed) throw new Error('pai is not running')
+      if (Date.now() > end) throw new Error('Your identity\'s groups and workflows aren\'t here yet (no other device reachable?)')
+      await new Promise((resolve) => { setTimeout(resolve, 100) })
+    }
   }
 
   addService (service: OwnService): void {
@@ -271,9 +304,12 @@ export class Pai extends EventEmitter {
     for (const link of this.#links) link.rpc.close()
     this.#links.clear()
     this.#peers.clear()
+    if (this.#peerTimer !== null) clearTimeout(this.#peerTimer)
     for (const p of this.#pairings.values()) clearTimeout(p.timer)
     this.#pairings.clear()
     await this.#swarm?.destroy().catch(() => {})
+    await this.#syncingWork?.catch(() => {})
+    await this.#work?.close().catch(() => {})
     await this.#own?.close().catch(() => {})
     await this.#store?.close().catch(() => {})
     await this.#unlock?.()
@@ -380,6 +416,7 @@ export class Pai extends EventEmitter {
 
   async #serve (device: string, req: JsonRpcRequest, rpc: RpcConnection): Promise<unknown> {
     if (this.#peers.get(device)?.rpc !== rpc) throw new PaiRpcError(ErrorCodes.InvalidRequest, 'Only another device of this identity can ask that')
+    if (req.method === WORK_JOIN) return await this.#addWorkWriter(device, (req.params as { writer?: unknown } | undefined)?.writer)
     const service = this.#services.find((s) => s.serves(req.method))
     if (!service) throw PaiRpcError.unsupported(req.method)
     return await service.serve(req.method, req.params ?? {}, device)
@@ -395,13 +432,129 @@ export class Pai extends EventEmitter {
     this.emit('change')
   }
 
+  // ---- the work base ----
+
+  // Brings this device's work base in line with its identity: makes one if
+  // the identity has none, opens the one it names, asks another device to
+  // let it write there, and takes out the writers of removed devices. One
+  // pass at a time; a call meanwhile runs another after it.
+  #syncWork (): void {
+    if (this.#closed) return
+    if (this.#syncingWork !== null) {
+      this.#workAgain = true
+      return
+    }
+    this.#syncingWork = this.#syncWorkOnce().catch(() => {}).finally(() => {
+      this.#syncingWork = null
+      if (this.#workAgain && !this.#closed) {
+        this.#workAgain = false
+        this.#syncWork()
+      }
+    })
+  }
+
+  // Keeps #peerSince, and looks at the work base again once it's been
+  // MAKER_WAIT.
+  #watchPeers (): void {
+    if (this.ownDevices().length === 0) {
+      this.#peerSince = null
+      if (this.#peerTimer !== null) clearTimeout(this.#peerTimer)
+      this.#peerTimer = null
+      return
+    }
+    if (this.#peerSince !== null) return
+    this.#peerSince = Date.now()
+    this.#peerTimer = setTimeout(() => {
+      this.#peerTimer = null
+      this.#syncWork()
+    }, MAKER_WAIT)
+    this.#peerTimer.unref()
+  }
+
+  async #syncWorkOnce (): Promise<void> {
+    const own = this.#own
+    const store = this.#store
+    if (!own || !store || this.#closed) return
+    const named = own.state.work
+    if (named === null) {
+      // One device makes it, so a device that was away (and hasn't heard of
+      // the one made meanwhile) can't make another: the identity's creator,
+      // or with it gone, the device with the lowest key. Any device may,
+      // once it has been connected to another for a while (long enough to
+      // have heard of one) and there's still none: the maker may never
+      // come back.
+      const listed = own.state.devices.map((d) => d.device).sort()
+      const maker = own.state.creator !== null && listed.includes(own.state.creator) ? own.state.creator : listed[0]
+      const heard = this.#peerSince !== null && Date.now() - this.#peerSince >= MAKER_WAIT
+      if (!own.writable || (maker !== this.device && !heard)) return
+      const key = await WorkBase.create(store, this.device, this.#workKey)
+      await own.append({ type: 'work.base', key: hex(key) })
+      this.#workAgain = true
+      return
+    }
+    if (this.#work === null || hex(this.#work.key) !== named) {
+      const old = this.#work
+      this.#work = null
+      await old?.close().catch(() => {})
+      const key = Buffer.from(named, 'hex')
+      const work = new WorkBase(store, key, await WorkBase.namespaceFor(store, key), this.#workKey)
+      work.on('error', () => {})
+      work.on('change', () => {
+        this.emit('work')
+        this.#syncWork()
+      })
+      await work.ready()
+      if (this.#closed) return await work.close()
+      this.#work = work
+      this.emit('work')
+    }
+    const work = this.#work
+    if (!work.writable) {
+      // Any device that writes there can let this one in.
+      const writer = hex(work.writerKey)
+      for (const peer of this.ownDevices()) {
+        try {
+          await this.requestOwn(peer, WORK_JOIN, { writer })
+          break
+        } catch {}
+      }
+      return
+    }
+    await work.hello().catch(() => {})
+    // The writers of devices the identity removed go.
+    const current = new Set(own.state.devices.map((d) => d.device))
+    for (const [writer, device] of Object.entries(work.state.writers)) {
+      if (!current.has(device) && own.state.removed.includes(device)) await work.append({ type: 'writer.remove', writer }).catch(() => {})
+    }
+  }
+
+  // Another device of the identity asks to write to the work base.
+  async #addWorkWriter (device: string, writer: unknown): Promise<object> {
+    const work = this.#work
+    if (!isId(writer)) throw PaiRpcError.invalidParams('Expected a writer key', 'writer')
+    if (work === null || !work.writable) throw new PaiRpcError(ErrorCodes.InternalError, 'This device can\'t let others into the work base yet')
+    if (work.state.writers[writer] === device) return {}
+    await work.append({ type: 'writer.add', writer, device })
+    return {}
+  }
+
+  get #workKey (): Buffer {
+    return derive(Buffer.from(this.#opts.keys.secret), 'work')
+  }
+
   #need (): DeviceBase {
     if (!this.#own || this.#closed) throw new Error('pai is not running')
     return this.#own
   }
 }
 
-function derive (secret: Uint8Array, label: 'auth' | 'topic'): Buffer {
+// Asks another device to make this one a writer of the work base.
+const WORK_JOIN = 'pai/work/Join'
+// How long a device other than the work base's maker waits, connected to
+// another device, before it makes the work base itself.
+const MAKER_WAIT = 60_000
+
+function derive (secret: Uint8Array, label: 'auth' | 'topic' | 'work'): Buffer {
   return Buffer.from(hkdfSync('sha256', Buffer.from(secret), IDENTITY_SALT, label, 32))
 }
 

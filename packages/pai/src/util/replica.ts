@@ -24,6 +24,8 @@ export interface Host {
 export interface ApplyNode {
   value: unknown
   from: { key: Uint8Array }
+  // The node's place in its writer's log (from 1).
+  length?: number
 }
 
 // A 32-byte key, as hex.

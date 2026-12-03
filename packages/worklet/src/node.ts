@@ -17,6 +17,7 @@ import HyperDHT from 'hyperdht'
 import { Pai } from '../../pai/src/node.js'
 import { joinDevice } from '../../pai/src/identity.js'
 import { HOST_METHODS, HOST_PREFIX } from '../../pai/src/host/methods.js'
+import type { Message, Work, WorkOp } from '../../pai/src/work/state.js'
 
 // What the app keeps in the OS's key store: this phone's name, its device
 // key pair (the secret key, hex: the public key is its last 32 bytes), and
@@ -57,6 +58,9 @@ export interface Status {
 // How long a fresh start may go without reaching another device before
 // it's tried once more (see #watchFirstPeer).
 const FIRST_PEER_WAIT = 30_000
+// The work ops the app may append.
+const PHONE_OPS: ReadonlyArray<WorkOp['type']> = ['group.put', 'group.remove', 'msg.post', 'flow.put', 'flow.remove', 'run.start', 'run.cancel', 'ask.answer', 'job.cancel', 'job.claim', 'job.done', 'job.fail']
+
 // How long a device has to say it hosts agents.
 const HOST_INFO_WAIT = 8000
 
@@ -193,6 +197,29 @@ export class PhoneNode extends EventEmitter {
     return await this.#need().requestOwn(device, `${HOST_PREFIX}${method}`, params ?? {})
   }
 
+  // The identity's groups, workflows, runs and open jobs (work/state.ts),
+  // as this phone has them; null until it has the work base.
+  work (): Omit<Work, 'writers' | 'signers'> | null {
+    const work = this.#need().work
+    if (work === null) return null
+    const { groups, flows, runs, jobs } = work.state
+    return { groups, flows, runs, jobs }
+  }
+
+  // A group's messages after `after`.
+  async messages (group: string, after?: number): Promise<Message[]> {
+    const work = this.#need().work
+    if (work === null) return []
+    return await work.messages(group, after)
+  }
+
+  // Changes the work: what the person (or the app's cloud worker) does.
+  async change (op: WorkOp): Promise<void> {
+    if (typeof op !== 'object' || op === null || !PHONE_OPS.includes(op.type)) throw new Error('Not a change the app makes')
+    const work = await this.#need().workReady(10_000)
+    await work.append(op as Exclude<WorkOp, { type: 'init' | 'hello' }>)
+  }
+
   // The OS is about to pause the app, or has resumed it.
   async suspend (): Promise<void> {
     this.#suspended = true
@@ -219,6 +246,7 @@ export class PhoneNode extends EventEmitter {
     const pai = this.#pai
     this.#pai = null
     pai?.removeAllListeners('change')
+    pai?.removeAllListeners('work')
     await pai?.close()
   }
 
@@ -264,6 +292,7 @@ export class PhoneNode extends EventEmitter {
       }
       this.#pai = pai
       pai.on('change', () => { this.emit('change') })
+      pai.on('work', () => { this.emit('work') })
       this.emit('change')
       this.#watchFirstPeer(secrets, retry)
     })()

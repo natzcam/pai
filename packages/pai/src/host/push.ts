@@ -9,8 +9,9 @@
 
 export const EXPO_PUSH = 'https://exp.host/--/api/v2/push/send'
 
-// What a notification says, and which chat a tap opens.
-export interface Note { body: string, agent: string, host?: string }
+// What a notification says, and which chat a tap opens (none: a tap
+// just opens the app).
+export interface Note { body: string, agent?: string, host?: string }
 
 export function isPushToken (v: unknown): v is string {
   return typeof v === 'string' && v.length <= 200 && /^(ExponentPushToken|ExpoPushToken)\[[^\]\s]+\]$/.test(v)
@@ -27,7 +28,7 @@ export async function push (url: string, tokens: string[], note: Note): Promise<
     sound: 'default',
     priority: 'high',
     channelId: 'agents',
-    data: { agent: note.agent, ...(note.host ? { host: note.host } : {}) }
+    data: { ...(note.agent ? { agent: note.agent } : {}), ...(note.host ? { host: note.host } : {}) }
   }))
   const res = await fetch(url, {
     method: 'POST',

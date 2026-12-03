@@ -11,7 +11,7 @@ export const OWN_IDENTITY = 'identity'
 // Emits 'change' when that state moves.
 export class DeviceBase extends Replica {
   protected override readonly what = 'its identity\'s devices'
-  state: Devices = { devices: [], removed: [], signers: [], deviceWriters: [] }
+  state: Devices = { devices: [], removed: [], signers: [], deviceWriters: [], work: null, creator: null }
   #mark = ''
   #greeting: Promise<void> | null = null
 
