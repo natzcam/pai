@@ -62,8 +62,8 @@ Run it
                               Codex in folders you allow, and local models
                               (Ollama, LM Studio)
          [--root <dir>]       a folder the agents may work in (repeat for
-                              more; default: init's, or else the folder
-                              you run it in)
+                              more; default: init's, or else workspace in
+                              the pai folder)
          [--claude-config <dir>]
                               the agents' own Claude Code config folder, so
                               they don't use your settings, hooks and
@@ -142,7 +142,7 @@ async function init (flags: Flags, io: CliIo): Promise<number> {
     const ask = asker(io)
     try {
       if (flags.name === undefined) name = cleanName(await ask(`This computer's name, as the phone shows it [${name}]: `) ?? '') || name
-      roots ??= await askFolders(ask, io)
+      roots ??= await askFolders(ask, home, io)
       if (claudeConfig === null && found.harnesses[0]!.ready) {
         io.stdout.write('Claude Code agents can have a config folder of their own, so they don\'t run your settings, hooks and CLAUDE.md.\n')
         const answer = (await ask('Their folder (empty: they use yours) []: '))?.trim()
@@ -152,7 +152,7 @@ async function init (flags: Flags, io: CliIo): Promise<number> {
       ask.close()
     }
   }
-  const setup: Setup | null = interactive || roots !== null || claudeConfig !== null ? { roots: roots ?? await folders(['.'], io), claudeConfig } : null
+  const setup: Setup | null = interactive || roots !== null || claudeConfig !== null ? { roots: roots ?? [await workspace(home)], claudeConfig } : null
   // Before the identity, so a bad folder leaves nothing half made.
   if (claudeConfig !== null) {
     await mkdir(claudeConfig, { recursive: true }).catch((err: Error) => { throw new CliError(`Can't make the Claude Code config folder ${claudeConfig}: ${err.message}`) })
@@ -210,11 +210,11 @@ function asker (io: CliIo): Ask {
   return Object.assign(ask, { close: () => { rl.close() } })
 }
 
-async function askFolders (ask: Ask, io: CliIo): Promise<string[]> {
+async function askFolders (ask: Ask, home: string, io: CliIo): Promise<string[]> {
   for (;;) {
-    const answer = (await ask(`Folders the agents may work in, comma-separated [${io.cwd}]: `))?.trim()
+    const answer = (await ask(`Folders the agents may work in, comma-separated [${workspacePath(home)}]: `))?.trim()
     try {
-      return await folders(answer ? answer.split(',').map((f) => f.trim()).filter(Boolean) : ['.'], io)
+      return answer ? await folders(answer.split(',').map((f) => f.trim()).filter(Boolean), io) : [await workspace(home)]
     } catch (err) {
       if (answer === undefined) throw err
       io.stdout.write(`${(err as Error).message}\n`)
@@ -230,6 +230,17 @@ async function folders (dirs: string[], io: CliIo): Promise<string[]> {
     if (!ok) throw new CliError(`${dir} isn't a folder`, 2)
   }
   return [...new Set(all)]
+}
+
+// The agents' folder when none is named: in the pai folder, made on first use.
+function workspacePath (home: string): string {
+  return join(home, 'workspace')
+}
+
+async function workspace (home: string): Promise<string> {
+  const dir = workspacePath(home)
+  await mkdir(dir, { recursive: true }).catch((err: Error) => { throw new CliError(`Can't make the agents' folder ${dir}: ${err.message}`) })
+  return dir
 }
 
 function expand (path: string, io: CliIo): string {
@@ -290,7 +301,9 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   const { keys, name } = await readIdentity(home)
   // The flags, read as init reads them, win over init's setup.
   const setup = flags.root !== undefined && flags['claude-config'] !== undefined ? null : await readSetup(home)
-  const roots = flags.root !== undefined ? await folders(flags.root, io) : setup?.roots ?? [io.cwd]
+  const roots = flags.root !== undefined ? await folders(flags.root, io) : setup?.roots ?? [workspacePath(home)]
+  // The default folder is made again if it was deleted since init saved it.
+  if (roots.includes(workspacePath(home))) await workspace(home)
   const claudeConfig = flags['claude-config'] !== undefined ? expand(flags['claude-config'], io) : setup?.claudeConfig ?? undefined
   const pai = new Pai({ storage: home, keys, ...bootstrapOf(flags) })
   try {

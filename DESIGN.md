@@ -101,7 +101,7 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
 
 - **An agent** is a config the host keeps in `host/agents.json`: a harness,
   a folder inside the host's roots (`--root`, default `setup.json`'s, or
-  else the daemon's folder;
+  else `workspace` in the pai folder, made on first use;
   the phone browses them with `pai/host/Folders`), a model, instructions
   for the start of a conversation, a **mode**, the tools the person said
   may always run, and its conversation. One chat per agent; `NewChat`
@@ -185,7 +185,8 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
 One folder per computer (`~/.pai`, `PAI_HOME`, or `--home`): `agent.key`,
 `store/`, `identity.json` (the identity's keys and this device's name,
 mode 600), `setup.json` (how the daemon hosts: its roots and the agents'
-Claude Code config folder), `host/`, and while the daemon runs
+Claude Code config folder), `host/`, `workspace/` (the agents' folder
+when none is named), and while the daemon runs
 `daemon.json` and `daemon-token`. `pai init` makes the identity or, with
 `--device <code>`, joins one. At a terminal it first shows what it finds
 (`cli/detect.ts`: `claude` and `codex` on the PATH, Ollama, LM Studio and
