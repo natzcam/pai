@@ -1,0 +1,24 @@
+# Builds the production Android app bundle and submits it to Google Play's
+# internal testing track (eas.json's submit.production.android). Going
+# further (closed or open testing, production) is a promotion by hand in
+# Play Console once the internal build checks out: nothing here does it.
+#
+# Run by hand: `pnpm deploy:android` (apps/mobile). It needs a Google
+# service account key stored in EAS (`eas credentials -p android`), and an
+# app in Play Console whose first release was uploaded by hand: Google
+# takes the first bundle only through its own UI. See docs/release.md.
+
+name: Production Android release
+jobs:
+  build_android:
+    name: Build Android (production)
+    type: build
+    params:
+      platform: android
+      profile: production
+  submit_android:
+    name: Submit to Google Play (internal testing)
+    needs: [build_android]
+    type: submit
+    params:
+      build_id: ${{ needs.build_android.outputs.build_id }}
