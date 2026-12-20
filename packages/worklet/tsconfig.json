@@ -1,5 +1,5 @@
 {
   "extends": "@pai/config/tsconfig/base.json",
   "compilerOptions": { "noEmit": true, "rootDir": ".." },
-  "include": ["src", "test", "../pai/src/types"]
+  "include": ["src", "test", "../core/src/types"]
 }
