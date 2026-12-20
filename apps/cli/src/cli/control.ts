@@ -1,17 +1,32 @@
 // How the CLI reaches a running daemon: HTTP on loopback, with a bearer
-// token from the daemon's folder. It does only what `pai device` needs:
-// list this identity's devices, make an invite, remove one.
+// token from the daemon's folder. It does what `pai device` needs (list
+// this identity's devices, make an invite, remove one) and `pai status`
+// (how the daemon is doing).
 
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { timingSafeEqual } from 'node:crypto'
-import type { Pai } from '@pai/core'
+import type { Network, Pai } from '@pai/core'
 
 export interface DeviceList {
   identity: string
   device: string
   devices: Array<{ device: string, name: string | null, connected: boolean }>
+}
+
+// What `pai status` shows of a running daemon.
+export interface DaemonStatus {
+  name: string
+  pid: number
+  since: number
+  folders: string[]
+  claudeConfig: string | null
+  harnesses: Array<{ name: string, installed: boolean }>
+  agents: Array<{ name: string, harness: string, folder: string, mode: string, busy: boolean, allowed: boolean }>
+  network: Network
+  problem: string | null
+  devices: DeviceList
 }
 
 const MAX_BODY = 64 * 1024
@@ -22,8 +37,8 @@ export function devicesOf (pai: Pai): DeviceList {
 }
 
 // Serves `pai` to the CLI on 127.0.0.1 (a port of the system's choosing).
-export async function startControl (pai: Pai, token: string): Promise<{ url: string, close: () => Promise<void> }> {
-  const server: Server = createServer((req, res) => { void handle(pai, token, req, res, server) })
+export async function startControl (pai: Pai, token: string, status: () => Promise<DaemonStatus>): Promise<{ url: string, close: () => Promise<void> }> {
+  const server: Server = createServer((req, res) => { void handle(pai, token, status, req, res, server) })
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => { resolve() })
@@ -32,9 +47,9 @@ export async function startControl (pai: Pai, token: string): Promise<{ url: str
   return { url, close: async () => { await new Promise<void>((resolve) => { server.close(() => { resolve() }) }) } }
 }
 
-async function handle (pai: Pai, token: string, req: IncomingMessage, res: ServerResponse, server: Server): Promise<void> {
-  const send = (status: number, body: unknown): void => {
-    res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+async function handle (pai: Pai, token: string, status: () => Promise<DaemonStatus>, req: IncomingMessage, res: ServerResponse, server: Server): Promise<void> {
+  const send = (code: number, body: unknown): void => {
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' })
     res.end(JSON.stringify(body))
   }
   // Loopback only, by its own address (no DNS rebinding), no browsers,
@@ -46,6 +61,7 @@ async function handle (pai: Pai, token: string, req: IncomingMessage, res: Serve
   if (given.byteLength !== wanted.byteLength || !timingSafeEqual(given, wanted)) return send(401, { error: 'Unauthorized' })
   try {
     if (req.method === 'GET' && req.url === '/devices') return send(200, devicesOf(pai))
+    if (req.method === 'GET' && req.url === '/status') return send(200, await status())
     if (req.method === 'POST' && req.url === '/devices') {
       const body = await readBody(req)
       if (body.action === 'invite') {
@@ -77,8 +93,8 @@ async function readBody (req: IncomingMessage): Promise<Record<string, unknown>>
 }
 
 // The CLI's side.
-export async function control<T> (at: { url: string, token: string }, method: 'GET' | 'POST', body?: object): Promise<T> {
-  const res = await fetch(`${at.url}/devices`, {
+export async function control<T> (at: { url: string, token: string }, method: 'GET' | 'POST', body?: object, path: '/devices' | '/status' = '/devices'): Promise<T> {
+  const res = await fetch(`${at.url}${path}`, {
     method,
     headers: { authorization: `Bearer ${at.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {})

@@ -43,6 +43,10 @@ declare module 'hyperswarm' {
   export default class Hyperswarm {
     constructor (opts?: { keyPair?: { publicKey: Uint8Array, secretKey: Uint8Array }, bootstrap?: unknown })
     readonly keyPair: { publicKey: Uint8Array, secretKey: Uint8Array }
+    // Its DHT node (dht-rpc): whether it reaches the network, and its NAT
+    // as other nodes see it (randomized: a new port per peer).
+    readonly dht: { readonly online: boolean, readonly firewalled: boolean, readonly randomized: boolean, readonly host: string | null, readonly port: number }
+    readonly connections: Set<unknown>
     join (topic: Uint8Array, opts?: { server?: boolean, client?: boolean }): unknown
     joinPeer (publicKey: Uint8Array): void
     leavePeer (publicKey: Uint8Array): void

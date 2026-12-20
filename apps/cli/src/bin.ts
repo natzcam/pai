@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fileURLToPath } from 'node:url'
 import { run } from './cli/main.js'
 
 const controller = new AbortController()
@@ -17,6 +18,7 @@ const code = await run(process.argv.slice(2), {
   stdout: process.stdout,
   stderr: process.stderr,
   stdin: process.stdin,
-  signal: controller.signal
+  signal: controller.signal,
+  self: fileURLToPath(import.meta.url)
 })
 process.exit(code)

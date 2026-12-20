@@ -32,6 +32,16 @@ import { lockStorage } from './util/lock.js'
 import { hex, isId } from './util/replica.js'
 import { WorkBase } from './work/base.js'
 
+// This device's network, as its DHT node sees it (Pai.network).
+export interface Network {
+  online: boolean
+  firewalled: boolean
+  randomized: boolean
+  host: string | null
+  port: number
+  connections: number
+}
+
 export interface PaiOptions {
   // The device's folder: its key pair (agent.key), its store, and what its
   // services keep. One device at a time (pai.lock).
@@ -144,6 +154,17 @@ export class Pai extends EventEmitter {
   // The identity this device acts for, hex.
   get identity (): string {
     return this.#identity
+  }
+
+  // How this device reaches the network, for `pai status`: its DHT node
+  // online, firewalled (others reach it only by holepunching), on a NAT
+  // that randomizes ports (holepunching to another such NAT fails), and
+  // its open connections.
+  get network (): Network {
+    const swarm = this.#swarm
+    if (!swarm) return { online: false, firewalled: true, randomized: false, host: null, port: 0, connections: 0 }
+    const { online, firewalled, randomized, host, port } = swarm.dht
+    return { online, firewalled, randomized, host, port, connections: swarm.connections.size }
   }
 
   // The identity's devices, as this device has them.
