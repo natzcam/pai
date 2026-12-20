@@ -76,7 +76,7 @@ describe.skipIf(sidecar === null)('the worklet under Bare (needs bare-sidecar)',
     const desk = new Pai({ storage, keys, bootstrap: bootstrap() })
     await desk.ready()
     const root = await tempdir('work')
-    const host = new Host({ storage, roots: [root], name: 'desk' })
+    const host = new Host({ storage, home: root, name: 'desk' })
     await host.open()
     desk.addService(host)
     later(async () => { await host.close(); await desk.close() })

@@ -32,13 +32,14 @@ const pai = (...args) => execFileSync(process.execPath, [bin, ...args], { cwd: d
 let daemon = null
 
 try {
-  step('a fresh identity on this computer, hosting agents in a folder of code')
+  step('a fresh identity on this computer, its home folder holding a folder of code')
   for (const dir of [desk, path.join(code, 'app'), fakes]) mkdirSync(dir, { recursive: true })
   copyFileSync(path.join(appDir, '..', '..', 'packages', 'core', 'test', 'fake-claude.cjs'), path.join(fakes, 'claude'))
   chmodSync(path.join(fakes, 'claude'), 0o755)
   execFileSync('git', ['init', '-q'], { cwd: path.join(code, 'app') })
   pai('init', '--name', 'desk')
-  daemon = spawn(process.execPath, [bin, 'daemon', '--root', code], { cwd: desk, env, stdio: ['ignore', 'pipe', 'inherit'] })
+  // Its home folder is where the app's folder browsing starts.
+  daemon = spawn(process.execPath, [bin, 'daemon'], { cwd: desk, env: { ...env, HOME: work }, stdio: ['ignore', 'pipe', 'inherit'] })
   await new Promise((resolve, reject) => {
     let out = ''
     daemon.stdout.on('data', (d) => { out += d; if (/hosting agents for your phone/.test(out)) resolve() })

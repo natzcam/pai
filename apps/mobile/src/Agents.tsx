@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
 import * as hosts from './hosts'
-import type { AgentMode, Harness, Host, HostAgent, LocalServer } from './hosts'
+import type { AgentMode, Folders, Harness, Host, HostAgent, LocalServer } from './hosts'
 import { clearAgent, ensureNotificationPermission, giveToken, onOpen, opening } from './notifications'
 import * as cloud from './cloud'
 import type { CloudAgent } from './cloud'
@@ -167,8 +167,8 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
       {found !== null && found.length === 0 && (
         <Card style={{ marginTop: space.lg }}>
           <Body>No computer is hosting agents right now.</Body>
-          <Small>On a computer of yours, run pai, with the folders its agents may work in:</Small>
-          <Body mono>pai daemon --root ~/code</Body>
+          <Small>On a computer of yours, set pai up and start it:</Small>
+          <Body mono>pai init</Body>
           <Small>It shows up here within a minute. Cloud agents work without one.</Small>
         </Card>
       )}
@@ -330,15 +330,24 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
   )
 }
 
-// Picks a folder on a host, inside the folders it lets agents use.
+// Whether `path` is the host's home folder or above it: an agent there
+// reaches all of it.
+function wide (path: string, home: string): boolean {
+  return path === home || home.startsWith(path.endsWith('/') ? path : path + '/')
+}
+
+// Picks a folder on a host: any folder there, browsing from its home
+// folder, or gone to by its path (a hidden one, say).
 function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | null, onPick: (path: string) => void }): ReactNode {
   const t = useTheme()
-  const [at, setAt] = useState<{ path: string | null, parent: string | null, dirs: string[] } | null>(null)
+  const [at, setAt] = useState<Folders | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [typed, setTyped] = useState('')
   const go = useCallback((path?: string) => {
     setError(null)
-    hosts.folders(host.device, path).then(setAt, (err: Error) => { setError(err.message) })
+    hosts.folders(host.device, path).then((f) => { setAt(f); setTyped('') }, (err: Error) => { setError(err.message) })
   }, [host.device])
+  const home = host.info.home
   const [browsing, setBrowsing] = useState(true)
   useEffect(() => { go() }, [go])
   return (
@@ -348,18 +357,26 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
           <ListRow icon='folder-outline' title={picked.split('/').pop() || picked} detail={picked} label={`Folder ${picked}, change`} onPress={() => { setBrowsing(true) }} right={<Small color={t.accent}>Change</Small>} />
         </List>
       )}
+      {picked !== null && !browsing && wide(picked, home) && <Note color={t.warn}>The agent can reach everything in {picked}. A project's own folder keeps it to that project.</Note>}
       {error !== null && <Note color={t.danger}>{error}</Note>}
       {at !== null && browsing && (
         <>
-          {at.path !== null && <Small>{at.path}</Small>}
+          <Small>{at.path}</Small>
           <List>
-            {at.path !== null && <ListRow key='..' icon='arrow-up' title='Up' label='Up a folder' onPress={() => { at.parent === null ? go() : go(at.parent) }} />}
+            {at.parent !== null && <ListRow key='..' icon='arrow-up' title='Up' label='Up a folder' onPress={() => { go(at.parent!) }} />}
             {at.dirs.map((d) => (
-              <ListRow key={d} icon='folder-outline' chevron title={at.path === null ? d : d.split('/').pop() ?? d} label={`Open ${d}`} onPress={() => { go(d) }} />
+              <ListRow key={d} icon='folder-outline' chevron title={d.split('/').pop() ?? d} label={`Open ${d}`} onPress={() => { go(d) }} />
             ))}
           </List>
           {at.dirs.length === 0 && <Empty>No folders in here.</Empty>}
-          {at.path !== null && <Row><Button icon='checkmark' label='Use this folder' onPress={() => { onPick(at.path!); setBrowsing(false) }} /></Row>}
+          {at.more > 0 && <Small>And {at.more} more: go to one by its path.</Small>}
+          <Row>
+            <View style={{ flex: 1 }}>
+              <Field value={typed} onChangeText={setTyped} placeholder='Or a path, like ~/code/app' accessibilityLabel='Folder path' autoCapitalize='none' autoCorrect={false} returnKeyType='go' onSubmitEditing={() => { if (typed.trim() !== '') go(typed.trim().replace(/^~(?=\/|$)/, home)) }} />
+            </View>
+            <Button kind='plain' label='Go' grow={false} disabled={typed.trim() === ''} onPress={() => { go(typed.trim().replace(/^~(?=\/|$)/, home)) }} />
+          </Row>
+          <Row><Button icon='checkmark' label='Use this folder' onPress={() => { onPick(at.path); setBrowsing(false) }} /></Row>
         </>
       )}
     </Section>

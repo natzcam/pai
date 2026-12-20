@@ -65,17 +65,16 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    as its first device (in `~/.pai`, or `PAI_HOME`; keep it private). It
    shows the agents it finds here (Claude Code, Codex, Ollama, LM Studio,
    other OpenAI-compatible servers, and agents pai can't drive yet, like
-   Gemini CLI), asks for the folders the agents may work in and, with
-   Claude Code, a config folder of their own, and starts the daemon: in the
+   Gemini CLI), asks, with Claude Code, for a config folder of the agents'
+   own, and starts the daemon: in the
    background if you say so (a systemd user service on Linux, a launchd
    agent on macOS), so it runs without a terminal and starts again after a
    crash and when you log in, or else in the terminal.
-2. **Keep it running:** the agents run here, and may work only in those
-   folders. `pai status` says whether it's running, with its folders,
+2. **Keep it running:** the agents run here, each in a folder you pick
+   from the phone. `pai status` says whether it's running, with its
    agents, devices and network (and if this computer's network makes it
-   hard to reach). Run `pai init` again to change the folders or how it
-   runs. In a terminal, `pai daemon` runs it with the same setup
-   (`--root <dir>`, repeated, for other folders this time).
+   hard to reach). Run `pai init` again to change how it runs. In a
+   terminal, `pai daemon` runs it with the same setup.
 3. **Add your phone:** `pai device invite` prints a pairing code (like
    `7KQ2-9XHM-…`, one use, good for a day) and, at a terminal, its QR. In
    the app, Join: Scan the QR, or paste or type the code. Another
@@ -118,9 +117,9 @@ pai init [--name <n>]               a new identity, this computer its first devi
                                     in the background or here (again: set up again)
 pai init --device <code>            this computer joins your identity instead
 pai status [--json]                 is it running here, and how
-pai daemon [--root <dir>]...        host agents for your phone, in this terminal
-           [--claude-config <dir>]  (default: init's setup); the agents' own Claude
-                                    Code config folder
+pai daemon                          host agents for your phone, in this terminal
+           [--claude-config <dir>]  the agents' own Claude Code config folder
+                                    (default: init's setup)
 pai service status|restart|uninstall
                                     pai in the background, as init set it up
 pai device invite [--hours <h>]     a one-use code (and its QR) for the app's Join
@@ -144,8 +143,9 @@ network and locale need of the daemon's environment.
 - **On the phone**, the keys live in the OS's key store (readable only
   while it's unlocked, never backed up), and opening the app asks for the
   phone's unlock.
-- **On the computer**, the agents work only in the folders you give with
-  `--root`, and an agent asks before anything its mode doesn't allow.
+- **On the computer**, an agent works in the folder you picked for it
+  (any folder you can open there: your devices are you), and asks before
+  anything its mode doesn't allow.
 - **Notifications** go through Expo and Apple or Google in plaintext, so
   they carry only the agent's name, the computer's name and a tool's name.
   Only your own devices ever get the phone's push token.

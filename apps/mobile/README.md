@@ -23,10 +23,10 @@ it over the worklet's IPC.
 2. In the app: a name for the phone, then Scan the QR it shows (that joins
    at once), or paste or type the code and Join. The daemon has to be
    running while the phone joins (it hands the phone your identity).
-3. **Agents** lists your agents. A computer running `pai daemon`
-   (with `--root <dir>` for each folder its agents may use) shows up there
+3. **Agents** lists your agents. A computer running `pai daemon` (`pai
+   init` sets it up) shows up there
    with its agents; New agent makes one on it. Claude Code or Codex works
-   in a folder you pick, with a model, instructions and what it may do on
+   in any folder you pick on it, with a model, instructions and what it may do on
    its own (ask me, edits are fine, read only); a local model is one the
    computer's Ollama or LM Studio serves (the app lists them), which only
    talks. Its chat streams the reply and each tool call (tap one for its

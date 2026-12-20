@@ -54,10 +54,9 @@ export async function writeIdentity (home: string, device: Device): Promise<void
   await writeSecret(identityFile(home), JSON.stringify(raw, null, 2))
 }
 
-// How the daemon hosts, as `pai init` set it up: the folders its agents
-// may work in, and their own Claude Code config folder (null: the
-// person's). Its flags win over these.
-export interface Setup { roots: string[], claudeConfig: string | null }
+// How the daemon hosts, as `pai init` set it up: the agents' own Claude
+// Code config folder (null: the person's). Its flags win over these.
+export interface Setup { claudeConfig: string | null }
 
 interface SetupFile extends Setup { pai: 'setup/1' }
 
@@ -80,12 +79,12 @@ export async function readSetup (home: string): Promise<Setup | null> {
   } catch (err) {
     throw new CliError(`${file} is not valid JSON: ${(err as Error).message}`)
   }
-  if (raw?.pai !== 'setup/1' || !Array.isArray(raw.roots) || raw.roots.length === 0 || !raw.roots.every((r) => typeof r === 'string' && r !== '')) throw new CliError(`${file} is not a pai setup file (run \`pai init\` again, or delete it)`)
-  return { roots: raw.roots, claudeConfig: typeof raw.claudeConfig === 'string' ? raw.claudeConfig : null }
+  if (raw?.pai !== 'setup/1') throw new CliError(`${file} is not a pai setup file (run \`pai init\` again, or delete it)`)
+  return { claudeConfig: typeof raw.claudeConfig === 'string' ? raw.claudeConfig : null }
 }
 
 export async function writeSetup (home: string, setup: Setup): Promise<void> {
-  const raw: SetupFile = { pai: 'setup/1', roots: setup.roots, claudeConfig: setup.claudeConfig }
+  const raw: SetupFile = { pai: 'setup/1', claudeConfig: setup.claudeConfig }
   await mkdir(home, { recursive: true })
   await writeFile(setupFile(home), JSON.stringify(raw, null, 2) + '\n', { mode: 0o600 })
 }

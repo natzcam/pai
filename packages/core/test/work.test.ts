@@ -50,7 +50,7 @@ describe('group chats and workflows', () => {
     await writeFile(bin, fakeClaude(rules, fallback))
     await chmod(bin, 0o755)
     const root = await tempdir(`${name}-root`)
-    const host = new Host({ storage, roots: [root], name, bins: { claude: bin } })
+    const host = new Host({ storage, home: root, name, bins: { claude: bin } })
     await host.open()
     later(async () => { await host.close() })
     pai.addService(host)

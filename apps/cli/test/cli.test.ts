@@ -77,7 +77,7 @@ describe('pai', () => {
 
     const stop = new AbortController()
     later(async () => { stop.abort() })
-    const daemon = cli(['daemon', '--home', home, '--root', cwd, ...net()], { cwd, signal: stop.signal })
+    const daemon = cli(['daemon', '--home', home, ...net()], { cwd, signal: stop.signal })
     await waitFor(() => daemon.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(daemon.out()).toMatch(/No phone yet/)
 
@@ -122,70 +122,20 @@ describe('pai', () => {
       await writeFile(join(bin, b), '#!/bin/sh\n')
       await chmod(join(bin, b), 0o755)
     }
-    const a = join(cwd, 'a')
-    const b = join(cwd, 'b')
-    await mkdir(a)
-    await mkdir(b)
     const stop = new AbortController()
     later(async () => { stop.abort() })
-    // A folder that isn't one is asked again.
-    const init = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: bin }, input: `desk\nnope\na, ${b}\nagents-claude\n`, signal: stop.signal })
+    const init = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: bin }, input: 'desk\nagents-claude\n', signal: stop.signal })
     await waitFor(() => init.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(init.out()).toMatch(/✓ Claude Code +claude/)
     expect(init.out()).toMatch(/· Codex +not found/)
     expect(init.out()).toMatch(/not supported by pai yet: Gemini CLI/)
-    expect(init.out()).toMatch(/nope isn't a folder/)
+    expect(init.out()).not.toMatch(/[Ff]olders the agents/)
     expect(init.out()).toMatch(/CLAUDE_CONFIG_DIR=.*agents-claude claude/)
-    expect(init.out()).toContain(`folders: ${a}, ${b}`)
-    expect(JSON.parse(await readFile(join(home, 'setup.json'), 'utf-8'))).toEqual({ pai: 'setup/1', roots: [a, b], claudeConfig: join(cwd, 'agents-claude') })
+    expect(JSON.parse(await readFile(join(home, 'setup.json'), 'utf-8'))).toEqual({ pai: 'setup/1', claudeConfig: join(cwd, 'agents-claude') })
     expect(JSON.parse(await readFile(join(home, 'identity.json'), 'utf-8'))).toMatchObject({ name: 'desk' })
     stop.abort()
     expect(await init.done).toBe(0)
 
-    // pai daemon hosts as init set it up.
-    const again = new AbortController()
-    later(async () => { again.abort() })
-    const daemon = cli(['daemon', '--home', home, ...net()], { cwd: b, signal: again.signal })
-    await waitFor(() => daemon.out().includes('hosting agents'), 20_000, 'daemon up')
-    expect(daemon.out()).toContain(`folders: ${a}, ${b}`)
-    again.abort()
-    expect(await daemon.done).toBe(0)
-  }, 60_000)
-
-  it('with no folder named, the agents get the pai folder\'s workspace', async () => {
-    const cwd = await tempdir('cwd')
-    const home = join(await tempdir('home'), 'pai')
-    const workspace = join(home, 'workspace')
-    const stop = new AbortController()
-    later(async () => { stop.abort() })
-    const init = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n\n', signal: stop.signal })
-    await waitFor(() => init.out().includes('hosting agents'), 20_000, 'daemon up')
-    expect(init.out()).toContain(`comma-separated [${workspace}]`)
-    expect(init.out()).toContain(`folders: ${workspace}`)
-    expect((await stat(workspace)).isDirectory()).toBe(true)
-    stop.abort()
-    expect(await init.done).toBe(0)
-
-    // Deleted since init saved it, it's made again.
-    await rm(workspace, { recursive: true })
-    const back = new AbortController()
-    later(async () => { back.abort() })
-    const restart = cli(['daemon', '--home', home, ...net()], { cwd, signal: back.signal })
-    await waitFor(() => restart.out().includes('hosting agents'), 20_000, 'daemon up')
-    expect((await stat(workspace)).isDirectory()).toBe(true)
-    back.abort()
-    expect(await restart.done).toBe(0)
-
-    // Without init's setup, the daemon makes and uses it too.
-    const bare = join(await tempdir('home'), 'pai')
-    expect(await cli(['init', '--home', bare], { cwd }).done).toBe(0)
-    const again = new AbortController()
-    later(async () => { again.abort() })
-    const daemon = cli(['daemon', '--home', bare, ...net()], { cwd, signal: again.signal })
-    await waitFor(() => daemon.out().includes('hosting agents'), 20_000, 'daemon up')
-    expect(daemon.out()).toContain(`folders: ${join(bare, 'workspace')}`)
-    again.abort()
-    expect(await daemon.done).toBe(0)
   }, 60_000)
 
   it('status says how the running daemon is doing, and when it isn\'t running', async () => {
@@ -200,21 +150,19 @@ describe('pai', () => {
 
     const stop = new AbortController()
     later(async () => { stop.abort() })
-    const daemon = cli(['daemon', '--home', home, '--root', cwd, ...net()], { cwd, signal: stop.signal })
+    const daemon = cli(['daemon', '--home', home, ...net()], { cwd, signal: stop.signal })
     await waitFor(() => daemon.out().includes('hosting agents'), 20_000, 'daemon up')
     const st = cli(['status', '--home', home], { cwd, system: sys })
     expect(await st.done).toBe(0)
     expect(st.out()).toMatch(/pai is running here as desk \(pid \d+/)
-    expect(st.out()).toContain(`folders: ${cwd}`)
     expect(st.out()).toMatch(/background: no, in a terminal/)
     expect(st.out()).toMatch(/network: /)
     expect(st.out()).toMatch(/devices: none yet/)
     expect(st.out()).toMatch(/agents: none yet/)
     const json = cli(['status', '--json', '--home', home], { cwd, system: sys })
     expect(await json.done).toBe(0)
-    const parsed = JSON.parse(json.out()) as { running: boolean, daemon: { folders: string[], network: { online: boolean } } }
+    const parsed = JSON.parse(json.out()) as { running: boolean, daemon: { network: { online: boolean } } }
     expect(parsed.running).toBe(true)
-    expect(parsed.daemon.folders).toEqual([cwd])
     expect(typeof parsed.daemon.network.online).toBe('boolean')
 
     // init again, at a terminal: the background won't fight this daemon
@@ -232,8 +180,8 @@ describe('pai', () => {
     const home = join(await tempdir('home'), 'pai')
     const user = await tempdir('user')
     const sys = fakeLinux(user)
-    // name, default folders, background: yes, linger: yes.
-    const init = cli(['init', '--home', home], { cwd, env: { PATH: '/x/bin:/usr/bin', OPENAI_API_KEY: 'sk-test', SECRET_ELSE: 'no', HOME: user }, input: 'desk\n\n\ny\n', system: sys })
+    // name, background: yes, linger: yes.
+    const init = cli(['init', '--home', home], { cwd, env: { PATH: '/x/bin:/usr/bin', OPENAI_API_KEY: 'sk-test', SECRET_ELSE: 'no', HOME: user }, input: 'desk\n\ny\n', system: sys })
     expect(await init.done).toBe(0)
     expect(init.out()).toMatch(/Run it in the background\? \[Y\/n\]/)
     expect(init.out()).toMatch(/runs in the background now \(systemd user unit pai-[0-9a-f]{8}\.service\)/)
@@ -280,7 +228,7 @@ describe('pai', () => {
     const home = join(await tempdir('home'), 'pai')
     const stop = new AbortController()
     later(async () => { stop.abort() })
-    const fg = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n\nn\n', system: fakeLinux(user), signal: stop.signal })
+    const fg = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: '' }, input: 'desk\nn\n', system: fakeLinux(user), signal: stop.signal })
     await waitFor(() => fg.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(fg.out()).toMatch(/Run it in the background/)
     stop.abort()
@@ -289,7 +237,7 @@ describe('pai', () => {
     const other = join(await tempdir('home'), 'pai')
     const halt = new AbortController()
     later(async () => { halt.abort() })
-    const win = cli(['init', '--home', other, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n\n', system: { ...fakeLinux(user), platform: 'win32' }, signal: halt.signal })
+    const win = cli(['init', '--home', other, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n', system: { ...fakeLinux(user), platform: 'win32' }, signal: halt.signal })
     await waitFor(() => win.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(win.out()).not.toMatch(/Run it in the background/)
     halt.abort()
@@ -303,23 +251,25 @@ describe('pai', () => {
     const cwd = await tempdir('cwd')
     const user = await tempdir('user')
     const home = join(await tempdir('home'), 'pai')
-    const code = join(cwd, 'code')
-    await mkdir(code)
     const claude = await tempdir('bin')
     await writeFile(join(claude, 'claude'), '#!/bin/sh\n')
     await chmod(join(claude, 'claude'), 0o755)
     const env = { PATH: claude }
-    const first = cli(['init', '--home', home], { cwd, env, input: `desk\n${code}\nagents-claude\ny\nn\n`, system: fakeLinux(user) })
+    const first = cli(['init', '--home', home], { cwd, env, input: 'desk\nagents-claude\ny\nn\n', system: fakeLinux(user) })
     expect(await first.done).toBe(0)
     const setup = JSON.parse(await readFile(join(home, 'setup.json'), 'utf-8')) as unknown
-    expect(setup).toEqual({ pai: 'setup/1', roots: [code], claudeConfig: join(cwd, 'agents-claude') })
+    expect(setup).toEqual({ pai: 'setup/1', claudeConfig: join(cwd, 'agents-claude') })
 
     // Again, Enter through it all: the same setup, the background again.
     const sys = fakeLinux(user)
-    const again = cli(['init', '--home', home], { cwd, env, input: '\n\ny\nn\n', system: sys })
+    const again = cli(['init', '--home', home], { cwd, env, input: '\ny\nn\n', system: sys })
     expect(await again.done).toBe(0)
-    expect(again.out()).toContain(`comma-separated [${code}]`)
     expect(again.out()).toContain(`[${join(cwd, 'agents-claude')}]`)
+    expect(JSON.parse(await readFile(join(home, 'setup.json'), 'utf-8'))).toEqual(setup)
+    // Again from a shell without Claude Code: not asked, and kept.
+    const plain = cli(['init', '--home', home], { cwd, env: { PATH: '' }, input: 'y\nn\n', system: sys })
+    expect(await plain.done).toBe(0)
+    expect(plain.out()).not.toMatch(/Their folder/)
     expect(JSON.parse(await readFile(join(home, 'setup.json'), 'utf-8'))).toEqual(setup)
 
     // A service pointing at a pai that's gone says so.
@@ -337,7 +287,7 @@ describe('pai', () => {
     const other = join(await tempdir('home'), 'pai')
     const stop = new AbortController()
     later(async () => { stop.abort() })
-    const nobus = cli(['init', '--home', other, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n\n', system: fakeLinux(user, 'no', { bus: false }), signal: stop.signal })
+    const nobus = cli(['init', '--home', other, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n', system: fakeLinux(user, 'no', { bus: false }), signal: stop.signal })
     await waitFor(() => nobus.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(nobus.out()).not.toMatch(/Run it in the background/)
     stop.abort()
@@ -347,7 +297,7 @@ describe('pai', () => {
     const third = join(await tempdir('home'), 'pai')
     const halt = new AbortController()
     later(async () => { halt.abort() })
-    const failing = cli(['init', '--home', third, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n\n\n', system: fakeLinux(user, 'no', { reload: false }), signal: halt.signal })
+    const failing = cli(['init', '--home', third, ...net()], { cwd, env: { PATH: '' }, input: 'desk\n\n', system: fakeLinux(user, 'no', { reload: false }), signal: halt.signal })
     await waitFor(() => failing.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(failing.err()).toMatch(/daemon-reload failed[\s\S]*runs in this terminal instead/)
     await expect(stat(join(user, '.config', 'systemd', 'user', /pai-[0-9a-f]{8}\.service/.exec(failing.err())?.[0] ?? 'none'))).rejects.toThrow()
@@ -367,16 +317,13 @@ describe('pai', () => {
     await expect(stat(join(home, 'identity.json'))).rejects.toThrow()
   })
 
-  it('init with --claude-config still asks for folders, and a bad config folder makes no identity', async () => {
+  it('init with a bad --claude-config folder makes no identity', async () => {
     const cwd = await tempdir('cwd')
     const home = join(await tempdir('home'), 'pai')
-    const sub = join(cwd, 'sub')
-    await mkdir(sub)
     await writeFile(join(cwd, 'file'), '')
-    const bad = cli(['init', '--home', home, '--claude-config', join(cwd, 'file')], { cwd, input: 'desk\nsub\n' })
+    const bad = cli(['init', '--home', home, '--claude-config', join(cwd, 'file')], { cwd, input: 'desk\n' })
     expect(await bad.done).toBe(1)
     expect(bad.err()).toMatch(/Can't make the Claude Code config folder/)
-    expect(bad.out()).toMatch(/Folders the agents may work in/)
     await expect(stat(join(home, 'identity.json'))).rejects.toThrow()
   })
 

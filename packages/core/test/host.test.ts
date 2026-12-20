@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process'
-import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { connect } from 'node:net'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { Host } from '../src/host/host.js'
 import type { HostEvent, HostOptions } from '../src/host/host.js'
@@ -38,7 +38,7 @@ describe('a host', () => {
       await writeFile(bins[name], await readFile(from))
       await chmod(bins[name], 0o755)
     }
-    const h = new Host({ storage, roots: [root], name: 'desk', bins, ...opts })
+    const h = new Host({ storage, home: root, name: 'desk', bins, ...opts })
     await h.open()
     return { host: h, root, storage }
   }
@@ -64,8 +64,21 @@ describe('a host', () => {
       expect(info.name).toBe('desk')
       expect(info.harnesses.find((x) => x.name === 'claude')).toMatchObject({ installed: true })
       await mkdir(join(root, 'app'))
-      expect((await h.folders(root)).dirs).toEqual([join(root, 'app')])
-      await expect(h.createAgent({ name: 'x', cwd: '/' })).rejects.toThrow(/outside the folders/)
+      // Browsing starts at the home folder; any folder on the computer will do.
+      await mkdir(join(root, '.hidden'))
+      const outside = await tempdir('elsewhere')
+      await symlink(outside, join(root, 'linked'))
+      await writeFile(join(root, 'file'), '')
+      expect(await h.folders()).toEqual({ path: root, parent: dirname(root), dirs: [join(root, 'app'), join(root, 'linked')], more: 0 })
+      expect((await h.folders(join(root, '.hidden'))).path).toBe(join(root, '.hidden'))
+      expect((await h.folders('/')).parent).toBeNull()
+      await expect(h.folders(join(root, 'nope'))).rejects.toThrow(/isn't a folder/)
+      const anywhere = await h.createAgent({ name: 'anywhere', cwd: outside })
+      expect(anywhere.cwd).toBe(await realpath(outside))
+      const relative = await h.createAgent({ name: 'relative', cwd: 'app' })
+      expect(relative.cwd).toBe(join(root, 'app'))
+      await h.deleteAgent(anywhere.id)
+      await h.deleteAgent(relative.id)
       await expect(h.createAgent({ name: 'x', cwd: root, harness: 'agy' })).rejects.toThrow(/runs one of claude, codex, local/)
 
       const a = await h.createAgent({ name: 'coder', cwd: join(root, 'app'), instructions: 'Be brief.' })
@@ -159,7 +172,7 @@ describe('a host', () => {
     }
 
     // A restart keeps the agents; the events start over (a new epoch).
-    const again = new Host({ storage: (h as any).socket.split('/host/')[0], roots: [root] })
+    const again = new Host({ storage: (h as any).socket.split('/host/')[0], home: root })
     await again.open()
     try {
       expect(again.agents().map((a) => a.name)).toEqual(['coder'])
@@ -477,7 +490,7 @@ describe('a host', () => {
     await until(h, 0, (e) => e.kind === 'user')
     await new Promise((resolve) => setTimeout(resolve, 500))
     await h.close()
-    const again = new Host({ storage, roots: [root] })
+    const again = new Host({ storage, home: root })
     await again.open()
     try {
       expect(again.agents()[0]!.session).toMatch(/^s-/)
@@ -491,11 +504,11 @@ describe('a host', () => {
     const deep = join(await tempdir('d'), 'a-folder-with-a-long-name'.repeat(4))
     await mkdir(deep, { recursive: true })
     const root = await tempdir('work')
-    const one = new Host({ storage: deep, roots: [root] })
+    const one = new Host({ storage: deep, home: root })
     await one.open()
     try {
       expect(Buffer.byteLength(one.socket)).toBeLessThan(108)
-      const two = new Host({ storage: deep, roots: [root] })
+      const two = new Host({ storage: deep, home: root })
       await expect(two.open()).rejects.toThrow(/Another pai host is running/)
       await two.close()
       // The first still answers its approver.

@@ -36,7 +36,7 @@ describe('a device of an identity', () => {
   it('adds a phone with an invite, and the two call each other\'s services', async () => {
     const { pai: desk, keys } = await computer()
     const root = await tempdir('work')
-    const host = new Host({ storage: await tempdir('hostdir'), roots: [root], name: 'desk' })
+    const host = new Host({ storage: await tempdir('hostdir'), home: root, name: 'desk' })
     await host.open()
     later(async () => { await host.close() })
     desk.addService(host)
@@ -50,7 +50,7 @@ describe('a device of an identity', () => {
     await waitFor(() => p.devices().length === 2, 10_000)
 
     // The phone drives the host.
-    expect(await p.requestOwn(desk.device, 'pai/host/Info', {})).toMatchObject({ name: 'desk', roots: [expect.any(String)] })
+    expect(await p.requestOwn(desk.device, 'pai/host/Info', {})).toMatchObject({ name: 'desk', home: expect.any(String) })
     const made = await p.requestOwn<{ id: string }>(desk.device, 'pai/host/CreateAgent', { name: 'coder', cwd: root })
     expect(await p.requestOwn(desk.device, 'pai/host/Agents', {})).toMatchObject({ agents: [{ id: made.id, name: 'coder', busy: false }] })
     await expect(p.requestOwn(desk.device, 'pai/Nope', {})).rejects.toThrow(/No such method/)

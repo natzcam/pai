@@ -25,8 +25,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { appendFile, mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import type { Server, Socket } from 'node:net'
-import { hostname, tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { homedir, hostname, tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
 import { PaiRpcError } from '../errors.js'
 import { atomicWrite, onPath, readJson } from '../util/files.js'
 import { killGroup } from '../util/spawn.js'
@@ -75,11 +75,15 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
 )
 type NewEvent = HostEvent extends infer E ? E extends HostEvent ? Omit<E, 'seq' | 'epoch' | 'at'> : never : never
 
+// The most folders one Folders call lists.
+const MAX_DIRS = 500
+
 export interface HostOptions {
   // The agent's storage folder; the host keeps its files in host/.
   storage: string
-  // Folders the agents may work in (and the phone may browse).
-  roots: string[]
+  // Where the phone's folder browsing starts, and a local agent's folder
+  // (default: the home folder). Agents may work in any folder here.
+  home?: string
   // The environment harnesses get theirs from (only ENV_KEEP passes).
   env?: NodeJS.ProcessEnv
   // Claude Code's config folder for the agents (CLAUDE_CONFIG_DIR), so
@@ -132,7 +136,7 @@ export class Host {
   #server: Server | null = null
   #saving: Promise<void> = Promise.resolve()
   #closed = false
-  #roots: string[] = []
+  #home = ''
   // Each phone's Expo push token, by its device key.
   #phones = new Map<string, string>()
   // Per agent, the last event the phone has read on from.
@@ -170,8 +174,8 @@ export class Host {
 
   async open (): Promise<void> {
     await mkdir(join(this.#dir, 'chats'), { recursive: true })
-    this.#roots = await Promise.all(this.#opts.roots.map(async (r) => await realpath(resolve(r))))
-    if (this.#roots.length === 0) throw new Error('A host needs at least one folder its agents may work in')
+    // No home folder (a service user's, deleted): browsing starts at the top.
+    this.#home = await realpath(resolve(this.#opts.home ?? homedir())).catch(() => resolve('/'))
     await writeFile(join(this.#dir, 'approver.cjs'), APPROVER_SCRIPT)
     const saved = await readJson<{ agents?: HostAgent[] }>(join(this.#dir, 'agents.json'))
     for (const a of saved?.agents ?? []) this.#agents.set(a.id, { ...a, url: a.url ?? null, allowed: a.allowed ?? [] })
@@ -235,20 +239,25 @@ export class Host {
 
   // ---- what's here ----
 
-  async info (): Promise<{ name: string, epoch: string, roots: string[], harnesses: Array<{ name: string, installed: boolean }> }> {
+  async info (): Promise<{ name: string, epoch: string, home: string, harnesses: Array<{ name: string, installed: boolean }> }> {
     const harnesses = await Promise.all(HARNESSES.map(async (h) => ({ name: h.name, installed: h.bin === null || await onPath(this.#opts.bins?.[h.name] ?? h.bin, this.#env.PATH) })))
-    return { name: this.#name, epoch: this.epoch, roots: this.#roots, harnesses }
+    return { name: this.#name, epoch: this.epoch, home: this.#home, harnesses }
   }
 
-  // The folders inside `path` (one of the roots, or a folder in one); with
-  // no path, the roots.
-  async folders (path?: string): Promise<{ path: string | null, parent: string | null, dirs: string[] }> {
-    if (path === undefined) return { path: null, parent: null, dirs: this.#roots }
-    const dir = await this.#inRoots(path)
-    const entries = await readdir(dir, { withFileTypes: true })
-    const dirs = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && e.name !== 'node_modules').map((e) => join(dir, e.name)).sort()
-    const parent = this.#roots.includes(dir) ? null : resolve(dir, '..')
-    return { path: dir, parent, dirs }
+  // The folders inside `path` (default: the home folder; links to folders
+  // too, hidden ones and node_modules left out, the first MAX_DIRS of
+  // them and how many more), and the one above it (null at the top). A
+  // folder left out can still be gone to by its path.
+  async folders (path?: string): Promise<{ path: string, parent: string | null, dirs: string[], more: number }> {
+    const dir = await this.#folder(path ?? this.#home)
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => { throw PaiRpcError.invalidParams(`${dir} can't be read`, 'path') })
+    const shown = entries.filter((e) => !e.name.startsWith('.') && e.name !== 'node_modules' && (e.isDirectory() || e.isSymbolicLink()))
+    const found = await Promise.all(shown.map(async (e) => e.isDirectory() || await stat(join(dir, e.name)).then((s) => s.isDirectory(), () => false) ? join(dir, e.name) : null))
+    const all = found.filter((d) => d !== null).sort()
+    const dirs = all.slice(0, MAX_DIRS)
+    const up = dirname(dir)
+    const parent = up === dir ? null : up
+    return { path: dir, parent, dirs, more: all.length - dirs.length }
   }
 
   // The local model servers that are up here (and `url`'s), with their models.
@@ -283,7 +292,7 @@ export class Host {
       harness: harness as AgentHarness,
       model,
       // A local model works in no folder.
-      cwd: local ? this.#roots[0]! : await this.#inRoots(str(p, 'cwd', 4096)),
+      cwd: local ? this.#home : await this.#folder(str(p, 'cwd', 4096)),
       url: local ? asLocalUrl(str(p, 'url', 2048)) : null,
       instructions: optString(p, 'instructions', MAX_FIELD) ?? null,
       mode: local ? 'read' : mode(p) ?? 'ask',
@@ -311,7 +320,7 @@ export class Host {
     if (p.mode !== undefined && !local) change.mode = mode(p) ?? a.mode
     if (Array.isArray(p.allowed)) change.allowed = p.allowed.filter((t): t is string => typeof t === 'string').slice(0, 100)
     if (p.url !== undefined && local) change.url = asLocalUrl(str(p, 'url', 2048))
-    if (p.cwd !== undefined && !local) change.cwd = await this.#inRoots(str(p, 'cwd', 4096))
+    if (p.cwd !== undefined && !local) change.cwd = await this.#folder(str(p, 'cwd', 4096))
     // The session belongs to the folder it ran in.
     if (change.cwd !== undefined && change.cwd !== a.cwd) resetSession(a)
     Object.assign(a, change)
@@ -719,19 +728,16 @@ export class Host {
     return a
   }
 
-  // A folder inside one of the roots, resolved (links followed).
-  async #inRoots (path: string): Promise<string> {
-    let real: string
+  // A folder on this computer (a relative path is from the home folder),
+  // resolved (links followed).
+  async #folder (path: string): Promise<string> {
     try {
-      real = await realpath(resolve(path))
+      const real = await realpath(resolve(this.#home, path))
       if (!(await stat(real)).isDirectory()) throw new Error('not a folder')
+      return real
     } catch {
       throw PaiRpcError.invalidParams(`${path} isn't a folder on this host`, 'cwd')
     }
-    if (!this.#roots.some((r) => real === r || real.startsWith(r.endsWith(sep) ? r : r + sep))) {
-      throw PaiRpcError.invalidParams(`${path} is outside the folders this host lets agents use (${this.#roots.join(', ')})`, 'cwd')
-    }
-    return real
   }
 }
 

@@ -20,10 +20,9 @@ export interface DaemonStatus {
   name: string
   pid: number
   since: number
-  folders: string[]
   claudeConfig: string | null
   harnesses: Array<{ name: string, installed: boolean }>
-  agents: Array<{ name: string, harness: string, folder: string, mode: string, busy: boolean, allowed: boolean }>
+  agents: Array<{ name: string, harness: string, folder: string, mode: string, busy: boolean }>
   network: Network
   problem: string | null
   devices: DeviceList

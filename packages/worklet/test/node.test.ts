@@ -18,7 +18,7 @@ describe('PhoneNode', () => {
     const pai = new Pai({ storage, keys, bootstrap: bootstrap() })
     await pai.ready()
     const root = await tempdir('work')
-    const host = new Host({ storage, roots: [root], name: 'desk' })
+    const host = new Host({ storage, home: root, name: 'desk' })
     await host.open()
     pai.addService(host)
     later(async () => { await host.close(); await pai.close() })
@@ -40,7 +40,7 @@ describe('PhoneNode', () => {
     try {
       await waitFor(async () => (await phone.hosts()).length === 1, 30_000, 'the host')
       const [found] = await phone.hosts()
-      expect(found).toMatchObject({ device: pai.device, name: 'desk', info: { name: 'desk', roots: [expect.any(String)] } })
+      expect(found).toMatchObject({ device: pai.device, name: 'desk', info: { name: 'desk', home: expect.any(String) } })
       const made = await phone.host(found!.device, 'CreateAgent', { name: 'coder', cwd: root }) as { id: string }
       expect(await phone.host(found!.device, 'Agents', {})).toMatchObject({ agents: [{ id: made.id, name: 'coder' }] })
       await expect(phone.host(found!.device, 'Nope', {})).rejects.toThrow(/No such host method/)

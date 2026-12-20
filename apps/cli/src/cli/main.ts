@@ -2,10 +2,10 @@
 // or join your identity, add and remove devices (your phone, another
 // computer), and run the daemon that hosts the agents.
 
-import { mkdir, realpath, stat } from 'node:fs/promises'
+import { mkdir } from 'node:fs/promises'
 import type { Readable } from 'node:stream'
 import { homedir, hostname } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import QRCode from 'qrcode'
@@ -41,14 +41,14 @@ Set up this computer (once)
                               of your running devices
                               At a terminal, init shows the agents it finds
                               here (Claude Code, Codex, Ollama, LM Studio,
-                              ...), asks for the folders the agents may work
-                              in and their Claude Code config folder, keeps
-                              that for \`pai daemon\`, and starts it: in the
+                              ...), asks for the agents' Claude Code config
+                              folder, keeps that for \`pai daemon\`, and
+                              starts it: in the
                               background (it starts again after a crash and
                               when you log in) or in the terminal. Run again
                               on a computer set up already, it asks again.
-       [--root <dir>] [--claude-config <dir>]
-                              those answers as flags (not at a terminal:
+       [--claude-config <dir>]
+                              that answer as a flag (not at a terminal:
                               kept for \`pai daemon\`, which isn't started)
 
 Your devices (through the running daemon)
@@ -62,15 +62,12 @@ Your devices (through the running daemon)
 
   id                          your identity and this device
   status [--json]             is the daemon running here, and how: its
-                              folders, agents, devices, network, service
+                              agents, devices, network, service
 
 Run it
   daemon                      host agents for your phone: Claude Code and
-                              Codex in folders you allow, and local models
-                              (Ollama, LM Studio)
-         [--root <dir>]       a folder the agents may work in (repeat for
-                              more; default: init's, or else workspace in
-                              the pai folder)
+                              Codex in any folder you pick in the app, and
+                              local models (Ollama, LM Studio)
          [--claude-config <dir>]
                               the agents' own Claude Code config folder, so
                               they don't use your settings, hooks and
@@ -94,7 +91,6 @@ const OPTIONS = {
   device: { type: 'string' },
   hours: { type: 'string' },
   json: { type: 'boolean' },
-  root: { type: 'string', multiple: true },
   'claude-config': { type: 'string' }
 } as const
 
@@ -150,7 +146,6 @@ async function init (flags: Flags, io: CliIo): Promise<number> {
   const existing = await hasIdentity(home)
   if (existing && (!interactive || flags.device !== undefined)) throw new CliError(`${home} already has an identity (delete it to start over)`)
   let name = existing ? (await readIdentity(home)).name : cleanName(flags.name ?? hostname()) || 'computer'
-  let roots = flags.root === undefined ? null : await folders(flags.root, io)
   let claudeConfig = flags['claude-config'] === undefined ? null : expand(flags['claude-config'], io)
   const ask = interactive ? asker(io) : null
   try {
@@ -161,15 +156,17 @@ async function init (flags: Flags, io: CliIo): Promise<number> {
       if (!existing && flags.name === undefined) name = cleanName(await ask(`This computer's name, as the phone shows it [${name}]: `) ?? '') || name
       // Run again, the saved setup is what Enter keeps.
       const saved = existing ? await readSetup(home) : null
-      roots ??= await askFolders(ask, home, io, saved?.roots)
+      const kept = flags['claude-config'] === undefined ? saved?.claudeConfig ?? null : null
       if (claudeConfig === null && found.harnesses[0]!.ready) {
         io.stdout.write('Claude Code agents can have a config folder of their own, so they don\'t run your settings, hooks and CLAUDE.md.\n')
-        const kept = flags['claude-config'] === undefined ? saved?.claudeConfig ?? null : null
         const answer = (await ask(kept ? `Their folder ("none": they use yours) [${kept}]: ` : 'Their folder (empty: they use yours) []: '))?.trim()
         claudeConfig = answer === 'none' ? null : answer ? expand(answer, io) : kept
+      } else {
+        // Not asked (Claude Code isn't on this PATH): the saved one stays.
+        claudeConfig ??= kept
       }
     }
-    const setup: Setup | null = interactive || roots !== null || claudeConfig !== null ? { roots: roots ?? [await workspace(home)], claudeConfig } : null
+    const setup: Setup | null = interactive || claudeConfig !== null ? { claudeConfig } : null
     // Before the identity, so a bad folder leaves nothing half made.
     if (claudeConfig !== null) {
       await mkdir(claudeConfig, { recursive: true }).catch((err: Error) => { throw new CliError(`Can't make the Claude Code config folder ${claudeConfig}: ${err.message}`) })
@@ -257,40 +254,6 @@ function asker (io: CliIo): Ask {
   return Object.assign(ask, { close: () => { rl.close() } })
 }
 
-async function askFolders (ask: Ask, home: string, io: CliIo, kept?: string[]): Promise<string[]> {
-  for (;;) {
-    const answer = (await ask(`Folders the agents may work in, comma-separated [${kept?.join(', ') ?? workspacePath(home)}]: `))?.trim()
-    try {
-      if (!answer && kept) return kept
-      return answer ? await folders(answer.split(',').map((f) => f.trim()).filter(Boolean), io) : [await workspace(home)]
-    } catch (err) {
-      if (answer === undefined) throw err
-      io.stdout.write(`${(err as Error).message}\n`)
-    }
-  }
-}
-
-// Each an existing folder, as an absolute path.
-async function folders (dirs: string[], io: CliIo): Promise<string[]> {
-  const all = dirs.map((d) => expand(d, io))
-  for (const dir of all) {
-    const ok = await stat(dir).then((s) => s.isDirectory(), () => false)
-    if (!ok) throw new CliError(`${dir} isn't a folder`, 2)
-  }
-  return [...new Set(all)]
-}
-
-// The agents' folder when none is named: in the pai folder, made on first use.
-function workspacePath (home: string): string {
-  return join(home, 'workspace')
-}
-
-async function workspace (home: string): Promise<string> {
-  const dir = workspacePath(home)
-  await mkdir(dir, { recursive: true }).catch((err: Error) => { throw new CliError(`Can't make the agents' folder ${dir}: ${err.message}`) })
-  return dir
-}
-
 function expand (path: string, io: CliIo): string {
   return resolve(io.cwd, path === '~' ? homedir() : path.startsWith('~/') ? join(homedir(), path.slice(2)) : path)
 }
@@ -361,10 +324,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   const home = homeDir(flags.home, io)
   const { keys, name } = await readIdentity(home)
   // The flags, read as init reads them, win over init's setup.
-  const setup = flags.root !== undefined && flags['claude-config'] !== undefined ? null : await readSetup(home)
-  const roots = flags.root !== undefined ? await folders(flags.root, io) : setup?.roots ?? [workspacePath(home)]
-  // The default folder is made again if it was deleted since init saved it.
-  if (roots.includes(workspacePath(home))) await workspace(home)
+  const setup = flags['claude-config'] !== undefined ? null : await readSetup(home)
   const claudeConfig = flags['claude-config'] !== undefined ? expand(flags['claude-config'], io) : setup?.claudeConfig ?? undefined
   const pai = new Pai({ storage: home, keys, ...bootstrapOf(flags) })
   try {
@@ -379,7 +339,6 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   try {
     host = new Host({
       storage: home,
-      roots,
       env: io.env,
       name,
       device: pai.device,
@@ -395,12 +354,11 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
     jobs.check()
     const since = Date.now()
     const running = host
-    ctl = await startControl(pai, await ensureToken(home), async () => await daemonStatus(pai, running, { name, since, roots, claudeConfig: claudeConfig ?? null }))
+    ctl = await startControl(pai, await ensureToken(home), async () => await daemonStatus(pai, running, { name, since, claudeConfig: claudeConfig ?? null }))
     await writeDaemonAddress(home, { url: ctl.url, pid: process.pid })
     const list = devicesOf(pai)
     io.stdout.write(`pai is hosting agents for your phone, as ${name}\n`)
     io.stdout.write(`identity: ${list.identity}\ndevice: ${list.device}\n`)
-    io.stdout.write(`folders: ${roots.join(', ')}\n`)
     if (list.devices.length === 1) io.stdout.write('No phone yet: run `pai device invite` in another terminal, and Join with the code in the pai app.\n')
     let told = pai.problem
     pai.on('change', () => {
@@ -421,16 +379,10 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
 }
 
 // What the control server says to `pai status`.
-async function daemonStatus (pai: Pai, host: Host, at: { name: string, since: number, roots: string[], claudeConfig: string | null }): Promise<DaemonStatus> {
-  const roots = await Promise.all(at.roots.map(async (r) => await realpath(r).catch(() => resolve(r))))
-  const inRoots = (dir: string): boolean => roots.some((r) => dir === r || dir.startsWith(r.endsWith(sep) ? r : r + sep))
+async function daemonStatus (pai: Pai, host: Host, at: { name: string, since: number, claudeConfig: string | null }): Promise<DaemonStatus> {
   const { harnesses } = await host.info()
-  const agents = await Promise.all(host.agents().map(async (a) => {
-    const real = await realpath(a.cwd).catch(() => null)
-    // A local model has no folder of its own to check.
-    return { name: a.name, harness: a.harness, folder: a.cwd, mode: a.mode, busy: host.busy(a.id), allowed: a.harness === 'local' || (real !== null && inRoots(real)) }
-  }))
-  return { name: at.name, pid: process.pid, since: at.since, folders: at.roots, claudeConfig: at.claudeConfig, harnesses, agents, network: pai.network, problem: pai.problem, devices: devicesOf(pai) }
+  const agents = host.agents().map((a) => ({ name: a.name, harness: a.harness, folder: a.cwd, mode: a.mode, busy: host.busy(a.id) }))
+  return { name: at.name, pid: process.pid, since: at.since, claudeConfig: at.claudeConfig, harnesses, agents, network: pai.network, problem: pai.problem, devices: devicesOf(pai) }
 }
 
 async function status (flags: Flags, io: CliIo): Promise<number> {
@@ -465,7 +417,6 @@ async function status (flags: Flags, io: CliIo): Promise<number> {
   if (st.problem) out(`  ! ${st.problem}`)
   out(`background: ${svc === null ? 'not available on this system' : svc.installed ? `${svc.kind}, ${svc.running ? 'running' : 'not running'} (logs: ${svc.logs})` : 'no, in a terminal (`pai init` can run it in the background)'}`)
   if (svc?.broken) out(`  ! ${svc.broken}`)
-  out(`folders: ${st.folders.join(', ')}`)
   if (st.claudeConfig) out(`Claude Code config: ${st.claudeConfig}`)
   out(`harnesses: ${st.harnesses.map((h) => `${h.name}${h.installed ? '' : ' (not installed)'}`).join(', ')}`)
   out(`network: ${networkLine(st.network)}`)
@@ -474,7 +425,7 @@ async function status (flags: Flags, io: CliIo): Promise<number> {
   for (const d of others) out(`  ${d.connected ? '●' : '○'} ${d.name ?? d.device.slice(0, 8) + '…'}`)
   out(`agents: ${st.agents.length === 0 ? 'none yet (make one in the app)' : st.agents.length}`)
   for (const a of st.agents) {
-    out(`  ${a.busy ? '▶' : '·'} ${a.name} (${a.harness}, ${a.mode})${a.harness === 'local' ? '' : `  ${a.folder}`}${a.allowed ? '' : '  ! outside the folders above'}`)
+    out(`  ${a.busy ? '▶' : '·'} ${a.name} (${a.harness}, ${a.mode})${a.harness === 'local' ? '' : `  ${a.folder}`}`)
   }
   return 0
 }

@@ -9,11 +9,16 @@ import type { ChatActions, ChatItem, HostEvent } from './chat'
 export interface HostInfo {
   name: string
   epoch: string
-  roots: string[]
+  // Where folder browsing starts.
+  home: string
   harnesses: Array<{ name: string, installed: boolean }>
 }
 
 export interface Host { device: string, name: string | null, info: HostInfo }
+
+// A folder on a host: the folders in it (the first few hundred, and how
+// many more), and the one above it (null at the top).
+export interface Folders { path: string, parent: string | null, dirs: string[], more: number }
 
 export type AgentMode = 'ask' | 'edits' | 'read'
 // Claude Code, Codex, or a local model (Ollama, LM Studio) with no tools.
@@ -45,7 +50,7 @@ export async function call<T> (device: string, method: string, params: object = 
 }
 
 export const agents = async (device: string): Promise<HostAgent[]> => (await call<{ agents: HostAgent[] }>(device, 'Agents')).agents
-export const folders = async (device: string, path?: string): Promise<{ path: string | null, parent: string | null, dirs: string[] }> => await call(device, 'Folders', path === undefined ? {} : { path })
+export const folders = async (device: string, path?: string): Promise<Folders> => await call(device, 'Folders', path === undefined ? {} : { path })
 export const createAgent = async (device: string, a: { name: string, harness: Harness, cwd?: string, url?: string, model?: string, instructions?: string, mode: AgentMode }): Promise<HostAgent> => await call(device, 'CreateAgent', a)
 export const updateAgent = async (device: string, id: string, change: Partial<Omit<HostAgent, 'id' | 'busy' | 'waiting'>>): Promise<HostAgent> => await call(device, 'UpdateAgent', { id, ...change })
 export const deleteAgent = async (device: string, id: string): Promise<void> => { await call(device, 'DeleteAgent', { id }) }
