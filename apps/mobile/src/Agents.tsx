@@ -14,7 +14,7 @@ import { Chat } from './Chat'
 import { EditGroup, GroupChat } from './Group'
 import { EditFlow, FlowView, RunView } from './Flow'
 import { useWork } from './work'
-import type { Work } from './work'
+import type { Member, Work } from './work'
 import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, radius, space, type, useTheme } from './ui'
 
 type Screen =
@@ -215,6 +215,15 @@ function AgentRow ({ name, icon, detail, busy, waiting, onPress }: { name: strin
 }
 
 function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBack: () => void }): ReactNode {
+  const remove = useCallback(async () => { await hosts.deleteAgent(host.device, agent.id); onBack() }, [host.device, agent.id, onBack])
+  // The groups and workflows that have it, which stop working with it gone.
+  const { work } = useWork()
+  const isIt = (m: Member): boolean => m.kind === 'host' && m.device === host.device && m.agent === agent.id
+  const using = [
+    ...(work?.groups.filter((g) => g.members.some(isIt)).map((g) => `the group ${g.name}`) ?? []),
+    ...(work?.flows.filter((f) => f.steps.some((s) => 'agent' in s && isIt(s.agent))).map((f) => `the workflow ${f.name}`) ?? [])
+  ]
+  const uses = using.length > 0 ? `It's in ${using.join(', ')}: they'll need another agent.` : undefined
   const chat = hosts.useHostChat(host.device, agent.id)
   const diff = useCallback(async () => await hosts.diff(host.device, agent.id), [host.device, agent.id])
   // What its notifications said is on screen now.
@@ -222,7 +231,7 @@ function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBa
   // The first message is when notifications start to matter.
   const actions = { ...chat.actions, send: async (text: string) => { await chat.actions.send(text); void ensureNotificationPermission() } }
   const local = agent.harness === 'local'
-  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} {...(local ? {} : { diff, canAlways: true })} />
+  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} onRemove={remove} {...(uses !== undefined ? { uses } : {})} {...(local ? {} : { diff, canAlways: true })} />
 }
 
 function CloudChat ({ agent, onBack }: { agent: CloudAgent, onBack: () => void }): ReactNode {
