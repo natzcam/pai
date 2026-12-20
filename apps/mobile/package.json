@@ -14,6 +14,10 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "eas-build-post-install": "pnpm run build:bare",
+    "deploy:android": "eas workflow:run production-android.yml",
+    "deploy:ios": "eas workflow:run production-ios.yml",
+    "check:ipa": "node scripts/check-ipa.mjs",
+    "release:check": "node scripts/release-check.mjs",
     "clean": "rm -rf .expo worklet",
     "e2e:agents": "node scripts/e2e-agents.mjs"
   },

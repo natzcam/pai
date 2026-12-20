@@ -96,17 +96,14 @@ agents.
 
 The app builds with [EAS](https://docs.expo.dev/build/introduction/)
 (`eas.json`): `eas build --platform android --profile preview` for an APK
-to share, `--profile production` for the Play Store's app bundle (and the
-same for `ios`, with an Apple developer account). EAS installs the workspace and
-its post-install hook packs the worklet; on iOS the Podfile links the
-addons (`app.config.js`). Before the first store release:
+to share. EAS installs the workspace and its post-install hook packs the
+worklet; on iOS the Podfile links the addons (`app.config.js`).
 
-- Pick the real app id: `dev.pai.mobile` (app.json's `android.package`
-  and `ios.bundleIdentifier`) is a placeholder, and can't change after.
-- Let EAS make and keep the signing keys (`eas credentials`), or bring
-  your own.
-- The icons (`assets/`) are made by `python3 scripts/make-icons.py`.
-- Bump `version` in app.json for each release.
+Store builds go to Play's internal testing track and to TestFlight with
+`pnpm deploy:android` and `pnpm deploy:ios` (`.eas/workflows/`), after
+`pnpm release:check`; the whole process, and the one-time setup, is in
+[docs/release.md](../../docs/release.md). The icons (`assets/`) are made
+by `python3 scripts/make-icons.py`.
 
 ## Push notifications
 

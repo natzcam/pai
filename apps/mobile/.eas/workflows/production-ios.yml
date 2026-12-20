@@ -1,0 +1,26 @@
+# Builds the production iOS app and submits it to TestFlight. Going to the
+# App Store is a submission for review in App Store Connect once the
+# TestFlight build checks out: nothing here does it.
+#
+# Run by hand: `pnpm deploy:ios` (apps/mobile). It runs without prompts, so
+# everything must already be in EAS: the distribution certificate and
+# provisioning profile (made by a first `eas build -p ios` at a terminal),
+# the APNs key for push, and an App Store Connect API key for the submit
+# (`eas credentials -p ios`). The App Store Connect app must exist, with its
+# id in eas.json's submit.production.ios.ascAppId: a first `eas submit -p
+# ios` at a terminal makes it and prints the id. See docs/release.md.
+
+name: Production iOS release
+jobs:
+  build_ios:
+    name: Build iOS (production)
+    type: build
+    params:
+      platform: ios
+      profile: production
+  submit_ios:
+    name: Submit to TestFlight
+    needs: [build_ios]
+    type: submit
+    params:
+      build_id: ${{ needs.build_ios.outputs.build_id }}
