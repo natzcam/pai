@@ -189,3 +189,47 @@ export function useCloudChat (agent: CloudAgent): { items: ChatItem[], busy: boo
   }
   return { items: cloudItems(events), busy: cloudBusy(events), error, actions }
 }
+
+// One turn of a cloud agent, run to its end: sends `text` in its current
+// session (making one if it has none) and waits until the agent goes
+// idle. A tool call it holds for you waits in its own chat, as any. For a
+// group's or a workflow's job (cloud-worker.ts).
+export async function cloudTurn (agentId: string, text: string, signal?: AbortSignal): Promise<{ ok: boolean, why: string | null, reply: string }> {
+  const agent = (await load()).agents.find((a) => a.id === agentId)
+  if (!agent) throw new Error('That cloud agent isn’t on this phone')
+  const api = await client()
+  const session = await ensureSession(agent)
+  // What the session had before: only what comes after counts.
+  const before = new Set<string>()
+  let last: string | null = null
+  const read = async (into: Map<string, CloudEvent>): Promise<void> => {
+    for await (const e of api.beta.sessions.events.list(session, last ? { 'created_at[gt]': last } : {})) {
+      const ev = e as unknown as CloudEvent
+      into.set(ev.id, ev)
+      if (ev.processed_at && (last === null || ev.processed_at > last)) last = ev.processed_at
+    }
+  }
+  const old = new Map<string, CloudEvent>()
+  await read(old)
+  for (const id of old.keys()) before.add(id)
+  await api.beta.sessions.events.send(session, { events: [{ type: 'user.message', content: [{ type: 'text', text }] }] })
+  const seen = new Map<string, CloudEvent>()
+  for (;;) {
+    if (signal?.aborted) {
+      await api.beta.sessions.events.send(session, { events: [{ type: 'user.interrupt' }] }).catch(() => {})
+      return { ok: false, why: 'Stopped', reply: '' }
+    }
+    await read(seen)
+    const all = [...seen.values()].filter((e) => !before.has(e.id))
+    // The turn starts at its message, once that's listed.
+    const from = all.findIndex((e) => e.type === 'user.message')
+    const after = from === -1 ? [] : all.slice(from + 1)
+    const end = after.find((e) => e.type === 'session.error' || e.type === 'session.status_terminated' || (e.type === 'session.status_idle' && e.stop_reason?.type !== 'requires_action'))
+    if (end !== undefined) {
+      const replies = after.filter((e) => e.type === 'agent.message').map((e) => (e.content ?? []).map((c) => c.type === 'text' ? c.text ?? '' : '').join('')).filter((t) => t.trim() !== '')
+      if (end.type === 'session.status_idle') return { ok: true, why: null, reply: replies.at(-1) ?? '' }
+      return { ok: false, why: end.type === 'session.error' ? end.error?.message ?? 'The session hit an error' : 'The session ended', reply: '' }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2000))
+  }
+}

@@ -1,11 +1,11 @@
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { Host } from '../../pai/src/host/host.js'
-import { createIdentity } from '../../pai/src/identity.js'
-import { Pai } from '../../pai/src/node.js'
-import { loadKeyPair } from '../../pai/src/store/key-file.js'
-import { useTestnet, waitFor } from '../../pai/test/helpers.js'
+import { Host } from '../../core/src/host/host.js'
+import { createIdentity } from '../../core/src/identity.js'
+import { Pai } from '../../core/src/node.js'
+import { loadKeyPair } from '../../core/src/store/key-file.js'
+import { useTestnet, waitFor } from '../../core/test/helpers.js'
 import { PhoneNode } from '../src/node.js'
 
 describe('PhoneNode', () => {
@@ -73,4 +73,24 @@ describe('PhoneNode', () => {
   it('refuses damaged keys', () => {
     expect(() => new PhoneNode({ dir: '/tmp/x', secrets: { pai: 'phone/1', name: 'x', secretKey: 'zz', identity: '', secret: '' } })).toThrow(/damaged/)
   })
+
+  it('reads and changes the identity\'s groups and workflows', async () => {
+    const { pai } = await desk()
+    const phone = new PhoneNode({ dir: await tempdir('phone'), bootstrap: bootstrap(), timeout: 20_000 })
+    later(async () => { await phone.close() })
+    await phone.join((await pai.inviteDevice()).code, 'pocket')
+    let told = 0
+    phone.on('work', () => { told++ })
+    await waitFor(() => phone.work() !== null, 30_000, 'the work base')
+    const group = '0123456789abcdef'
+    await phone.change({ type: 'group.put', group: { id: group, name: 'team', members: [{ kind: 'cloud', agent: 'c1', name: 'helper' }] } })
+    await phone.change({ type: 'msg.post', group, text: 'hello @helper' })
+    expect(phone.work()).toMatchObject({ groups: [{ id: group, name: 'team' }], jobs: [{ agent: { name: 'helper' }, state: 'open' }] })
+    expect(await phone.messages(group)).toMatchObject([{ n: 1, from: null, text: 'hello @helper' }])
+    expect(told).toBeGreaterThan(0)
+    // The computer has it too.
+    await waitFor(() => pai.work?.state.groups.length === 1, 20_000, 'the group on the computer')
+    // Writers' own ops aren't the app's to make.
+    await expect(phone.change({ type: 'writer.add', writer: 'a'.repeat(64), device: 'b'.repeat(64) } as never)).rejects.toThrow(/Not a change/)
+  }, 90_000)
 })

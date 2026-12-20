@@ -13,10 +13,59 @@ importers:
     devDependencies:
       pai:
         specifier: workspace:*
-        version: link:packages/pai
+        version: link:apps/cli
       turbo:
         specifier: ^2.11.10
         version: 2.11.13
+
+  apps/cli:
+    dependencies:
+      autobase:
+        specifier: ^7.28.2
+        version: 7.28.2(bare-buffer@3.7.3)(bare-url@2.5.8)
+      compact-encoding:
+        specifier: ^3.5.2
+        version: 3.7.1
+      corestore:
+        specifier: ^7.16.1
+        version: 7.16.1(bare-buffer@3.7.3)(bare-url@2.5.8)
+      hyperbee:
+        specifier: ^2.27.3
+        version: 2.27.3
+      hyperdht:
+        specifier: ^6.34.1
+        version: 6.37.0(bare-buffer@3.7.3)(bare-url@2.5.8)
+      hyperswarm:
+        specifier: ^4.17.2
+        version: 4.17.2(bare-buffer@3.7.3)(bare-url@2.5.8)
+      protomux:
+        specifier: ^3.13.0
+        version: 3.13.1
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
+    devDependencies:
+      '@pai/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@pai/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.11
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
+      tsup:
+        specifier: ^9.0.0
+        version: 9.0.0(postcss@8.5.33)(typescript@7.0.2)
+      typescript:
+        specifier: ^7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: ^5.0.5
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(jsdom@26.1.0(supports-color@8.1.1))(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(terser@5.51.4))
 
   apps/mobile:
     dependencies:
@@ -117,7 +166,7 @@ importers:
 
   packages/config: {}
 
-  packages/pai:
+  packages/core:
     dependencies:
       autobase:
         specifier: ^7.28.2
@@ -140,9 +189,6 @@ importers:
       protomux:
         specifier: ^3.13.0
         version: 3.13.1
-      qrcode:
-        specifier: ^1.5.4
-        version: 1.5.4
     devDependencies:
       '@pai/config':
         specifier: workspace:*
@@ -150,9 +196,6 @@ importers:
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.11
-      '@types/qrcode':
-        specifier: ^1.5.6
-        version: 1.5.6
       tsup:
         specifier: ^9.0.0
         version: 9.0.0(postcss@8.5.33)(typescript@7.0.2)
@@ -211,6 +254,9 @@ importers:
       '@pai/config':
         specifier: workspace:*
         version: link:../config
+      '@pai/core':
+        specifier: workspace:*
+        version: link:../core
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.11
@@ -223,9 +269,6 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      pai:
-        specifier: workspace:*
-        version: link:../pai
       typescript:
         specifier: ^7.0.2
         version: 7.0.2

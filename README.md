@@ -21,9 +21,9 @@ daemon and everything between them are in this repository, so you can read
 exactly what runs on your phone and your computers, and build it yourself.
 
 ```sh
-pai init                        # on your computer, once
-pai daemon --root ~/code        # agents may work in ~/code
-pai device invite               # in another terminal: a code for the app's Join
+pai init                        # on your computer, once: sets it up and runs it in the background
+pai device invite               # a code for the app's Join
+pai status                      # how it's doing
 ```
 
 ```mermaid
@@ -48,7 +48,7 @@ npm yet, so build it from source:
 ```sh
 git clone https://github.com/natzcam/pai && cd pai
 pnpm install && pnpm build
-(cd packages/pai && pnpm add --global "link:$PWD")   # puts `pai` on your PATH
+(cd apps/cli && pnpm add --global "link:$PWD")   # puts `pai` on your PATH
 ```
 
 `pnpm add --global` needs pnpm's global bin folder on your PATH (`pnpm setup`
@@ -66,10 +66,16 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    shows the agents it finds here (Claude Code, Codex, Ollama, LM Studio,
    other OpenAI-compatible servers, and agents pai can't drive yet, like
    Gemini CLI), asks for the folders the agents may work in and, with
-   Claude Code, a config folder of their own, and starts the daemon.
-2. **Keep it running:** the agents run here. Later, `pai daemon` starts it
-   again with the same setup (`--root <dir>`, repeated, for other folders
-   this time). The agents may work only in those folders.
+   Claude Code, a config folder of their own, and starts the daemon: in the
+   background if you say so (a systemd user service on Linux, a launchd
+   agent on macOS), so it runs without a terminal and starts again after a
+   crash and when you log in, or else in the terminal.
+2. **Keep it running:** the agents run here, and may work only in those
+   folders. `pai status` says whether it's running, with its folders,
+   agents, devices and network (and if this computer's network makes it
+   hard to reach). Run `pai init` again to change the folders or how it
+   runs. In a terminal, `pai daemon` runs it with the same setup
+   (`--root <dir>`, repeated, for other folders this time).
 3. **Add your phone:** `pai device invite` prints a pairing code (like
    `7KQ2-9XHM-…`, one use, good for a day) and, at a terminal, its QR. In
    the app, Join: Scan the QR, or paste or type the code. Another
@@ -90,6 +96,14 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    and result). A permission request is a card with Allow, Deny and "Always
    allow <tool> for this agent". Stop ends the turn, New chat starts fresh,
    and Changes shows git's diff of its folder.
+7. **Groups:** a group chat with several of your agents, on any of your
+   computers or in the cloud. @mention an agent to ask it; it answers in
+   the thread, and can @mention another to hand the work on.
+8. **Workflows:** your agents in a chain. Each step is an agent with a
+   prompt, a review that sends an earlier step back until it approves, or
+   a question for you. Each step gets the step before's reply and what it
+   changed, and runs on the computer that hosts its agent, so a run goes
+   on with the app closed.
 6. **Notifications:** the app asks once, the first time it matters. Then
    when an agent needs your yes or is done and you haven't seen it in its
    chat, its computer sends a notification through Expo Push. It names the
@@ -100,10 +114,15 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
 
 ```
 pai init [--name <n>]               a new identity, this computer its first device;
-                                    at a terminal, set up hosting and start the daemon
+                                    at a terminal, set up hosting and start the daemon,
+                                    in the background or here (again: set up again)
 pai init --device <code>            this computer joins your identity instead
-pai daemon [--root <dir>]...        host agents for your phone (default: init's setup)
-           [--claude-config <dir>]  the agents' own Claude Code config folder
+pai status [--json]                 is it running here, and how
+pai daemon [--root <dir>]...        host agents for your phone, in this terminal
+           [--claude-config <dir>]  (default: init's setup); the agents' own Claude
+                                    Code config folder
+pai service status|restart|uninstall
+                                    pai in the background, as init set it up
 pai device invite [--hours <h>]     a one-use code (and its QR) for the app's Join
 pai device list [--json]            your devices, and which are connected
 pai device remove <device>          take a lost phone or an old computer out
@@ -137,7 +156,8 @@ A pnpm workspace, run with [Turborepo](https://turborepo.com):
 
 | Package | What it is |
 | --- | --- |
-| `packages/pai` | `pai`: the device core, the host and the `pai` command |
+| `apps/cli` | `pai`: the `pai` command, with the daemon |
+| `packages/core` | `@pai/core`: the device core and the host |
 | `packages/worklet` | `@pai/worklet`: pai's core for Bare, for the phone |
 | `apps/mobile` | `@pai/mobile`: the phone app (Expo) |
 | `packages/config` | `@pai/config`: the shared tsconfig |
@@ -145,8 +165,8 @@ A pnpm workspace, run with [Turborepo](https://turborepo.com):
 ```sh
 pnpm install
 pnpm typecheck
-pnpm test        # every package's tests; pai's run on a local HyperDHT testnet
-pnpm build       # pai: tsup bundle + tsc declarations into packages/pai/dist/
+pnpm test        # every package's tests; the core's and the CLI's run on a local HyperDHT testnet
+pnpm build       # the core into packages/core/dist/, the CLI (core bundled in) into apps/cli/dist/
 ```
 
 How it works is in [DESIGN.md](DESIGN.md); what may come next, in

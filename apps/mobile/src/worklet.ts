@@ -17,6 +17,7 @@ class Pai {
   #pending = new Map<number, Pending>()
   #buffered = ''
   #listeners = new Set<(status: Status) => void>()
+  #workListeners = new Set<() => void>()
   #ready: Promise<Status> | null = null
 
   // Starts the worklet (once) and pai in it; the status it starts with.
@@ -42,6 +43,12 @@ class Pai {
   onChange (listener: (status: Status) => void): () => void {
     this.#listeners.add(listener)
     return () => { this.#listeners.delete(listener) }
+  }
+
+  // Called when the identity's groups or workflows change.
+  onWork (listener: () => void): () => void {
+    this.#workListeners.add(listener)
+    return () => { this.#workListeners.delete(listener) }
   }
 
   status = async (): Promise<Status> => await this.call('status')
@@ -105,6 +112,10 @@ class Pai {
       const msg = JSON.parse(line) as { id?: number, result?: unknown, error?: string, event?: string, status?: Status }
       if (msg.event === 'change' && msg.status) {
         for (const l of this.#listeners) l(msg.status)
+        continue
+      }
+      if (msg.event === 'work') {
+        for (const l of this.#workListeners) l()
         continue
       }
       const p = msg.id === undefined ? undefined : this.#pending.get(msg.id)

@@ -1,5 +1,5 @@
 // A chat with an agent, as the app shows it: the same items whether the
-// agent runs on one of your computers (a pai host: packages/pai/src/host)
+// agent runs on one of your computers (a pai host: packages/core/src/host)
 // or in Anthropic's cloud (Managed Agents: cloud.ts). Each source's events
 // fold into these.
 

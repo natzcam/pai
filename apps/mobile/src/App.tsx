@@ -9,6 +9,7 @@ import { Join } from './Join'
 import { Device } from './Device'
 import { onOpen, startNotifications } from './notifications'
 import { Agents } from './Agents'
+import { useCloudWorker } from './cloud-worker'
 import { Lock } from './Lock'
 import { AppearanceContext, BackSwipe, Button, Header, Icon, Note, Small, TOUCH, ThemeContext, radius, space, themeFor, type, useBack, useTheme } from './ui'
 import type { Appearance, IconName } from './ui'
@@ -104,6 +105,8 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
   // come and go without one).
   const [status, setStatus] = useState<Status>(given)
   useEffect(() => { setStatus(given) }, [given])
+  // This phone runs its cloud agents' turns in groups and workflows.
+  useCloudWorker(status.running ? status.device : null)
   useEffect(() => {
     const off = pai.onChange(setStatus)
     const every = setInterval(() => { pai.status().then(setStatus, () => {}) }, 15_000)

@@ -11,6 +11,10 @@ import { clearAgent, ensureNotificationPermission, giveToken, onOpen, opening } 
 import * as cloud from './cloud'
 import type { CloudAgent } from './cloud'
 import { Chat } from './Chat'
+import { EditGroup, GroupChat } from './Group'
+import { EditFlow, FlowView, RunView } from './Flow'
+import { useWork } from './work'
+import type { Work } from './work'
 import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, space, useTheme } from './ui'
 
 type Screen =
@@ -19,6 +23,11 @@ type Screen =
   | { at: 'cloud-chat', agent: CloudAgent }
   | { at: 'new' }
   | { at: 'settings' }
+  | { at: 'group', id: string }
+  | { at: 'edit-group', id: string | null }
+  | { at: 'flow', id: string }
+  | { at: 'edit-flow', id: string | null }
+  | { at: 'run', id: string, flow: string }
 
 const MODES: Array<{ mode: AgentMode, label: string, about: string }> = [
   { mode: 'ask', label: 'Ask me', about: 'Anything that changes things waits for your yes.' },
@@ -61,10 +70,41 @@ export function Agents ({ status, statusDot, onNested }: { status: string, statu
   if (screen.at === 'cloud-chat') return <CloudChat agent={screen.agent} onBack={back} />
   if (screen.at === 'new') return <NewAgent onDone={back} />
   if (screen.at === 'settings') return <CloudSettings onDone={back} />
-  return <AgentList open={setScreen} status={status} statusDot={statusDot} />
+  return <WorkScreens screen={screen} open={setScreen} back={back} status={status} statusDot={statusDot} />
 }
 
-function AgentList ({ open, status, statusDot }: { open: (s: Screen) => void, status: string, statusDot: ReactNode }): ReactNode {
+// The list, and the screens of your groups and workflows (which follow
+// the work as it changes).
+function WorkScreens ({ screen, open, back, status, statusDot }: { screen: Screen, open: (s: Screen) => void, back: () => void, status: string, statusDot: ReactNode }): ReactNode {
+  const { work } = useWork()
+  const group = (id: string | null) => work?.groups.find((g) => g.id === id) ?? null
+  const flow = (id: string | null) => work?.flows.find((f) => f.id === id) ?? null
+  // A group or workflow removed meanwhile (from another device): back to
+  // the list.
+  const gone = work !== null && ((screen.at === 'group' && group(screen.id) === null) || (screen.at === 'flow' && flow(screen.id) === null))
+  useEffect(() => { if (gone) back() }, [gone, back])
+  switch (screen.at) {
+    case 'group': {
+      const g = group(screen.id)
+      if (g === null) break
+      return <GroupChat group={g} jobs={work?.jobs ?? []} onBack={back} onEdit={() => { open({ at: 'edit-group', id: g.id }) }} />
+    }
+    case 'edit-group':
+      return <EditGroup group={group(screen.id)} onDone={(removed) => { screen.id !== null && removed !== true ? open({ at: 'group', id: screen.id }) : back() }} />
+    case 'flow': {
+      const f = flow(screen.id)
+      if (f === null) break
+      return <FlowView flow={f} runs={work?.runs ?? []} onBack={back} onEdit={() => { open({ at: 'edit-flow', id: f.id }) }} onRun={(id) => { open({ at: 'run', id, flow: f.id }) }} />
+    }
+    case 'edit-flow':
+      return <EditFlow flow={flow(screen.id)} onDone={(removed) => { screen.id !== null && removed !== true ? open({ at: 'flow', id: screen.id }) : back() }} />
+    case 'run':
+      return <RunView run={work?.runs.find((r) => r.id === screen.id) ?? null} onBack={() => { flow(screen.flow) !== null ? open({ at: 'flow', id: screen.flow }) : back() }} />
+  }
+  return <AgentList open={open} status={status} statusDot={statusDot} work={work} />
+}
+
+function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => void, status: string, statusDot: ReactNode, work: Work | null }): ReactNode {
   const t = useTheme()
   const [found, setFound] = useState<Array<{ host: Host, agents: HostAgent[] | null, error: string | null }> | null>(null)
   const [inCloud, setInCloud] = useState<CloudAgent[]>([])
@@ -101,6 +141,28 @@ function AgentList ({ open, status, statusDot }: { open: (s: Screen) => void, st
     <ScrollView contentContainerStyle={styles.page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
       {error !== null && <Note color={t.danger}>{error}</Note>}
 
+      <Section title='Groups' count={work?.groups.length}>
+        {work !== null && work.groups.length === 0 && <Empty>A group chat with your agents: @mention one to ask it, and they can hand things to each other.</Empty>}
+        <List>
+          {work?.groups.map((g) => {
+            const busy = work.jobs.some((j) => j.group?.id === g.id)
+            return <ListRow key={g.id} title={g.name} detail={g.members.map((m) => m.name).join(', ')} icon='chatbubbles-outline' chevron right={busy ? <Chip label='Working' tone='accent' /> : undefined} onPress={() => { open({ at: 'group', id: g.id }) }} />
+          })}
+        </List>
+      </Section>
+
+      <Section title='Workflows' count={work?.flows.length}>
+        {work !== null && work.flows.length === 0 && <Empty>Your agents in a chain: say, one drafts, another reviews until it approves, then it asks you.</Empty>}
+        <List>
+          {work?.flows.map((f) => {
+            const runs = work.runs.filter((r) => r.flow === f.id)
+            const needs = runs.some((r) => r.state === 'waiting')
+            const running = runs.some((r) => r.state === 'running')
+            return <ListRow key={f.id} title={f.name} detail={`${f.steps.length} step${f.steps.length === 1 ? '' : 's'}${runs.length > 0 ? ` · ${runs.length} run${runs.length === 1 ? '' : 's'}` : ''}`} icon='git-network-outline' chevron right={needs ? <Chip label='Needs you' tone='warn' /> : running ? <Chip label='Running' tone='accent' /> : undefined} onPress={() => { open({ at: 'flow', id: f.id }) }} />
+          })}
+        </List>
+      </Section>
+
       {found === null && <Small>Looking for your computers…</Small>}
       {found !== null && found.length === 0 && (
         <Card style={{ marginTop: space.lg }}>
@@ -131,8 +193,12 @@ function AgentList ({ open, status, statusDot }: { open: (s: Screen) => void, st
         </List>
       </Section>
 
-      <View style={{ marginTop: space.xl, flexDirection: 'row' }}>
+      <View style={{ marginTop: space.xl, gap: space.md }}>
         <Button icon='add' label='New agent' onPress={() => { open({ at: 'new' }) }} />
+        <View style={{ flexDirection: 'row', gap: space.md }}>
+          <Button kind='plain' icon='chatbubbles-outline' label='New group' onPress={() => { open({ at: 'edit-group', id: null }) }} />
+          <Button kind='plain' icon='git-network-outline' label='New workflow' onPress={() => { open({ at: 'edit-flow', id: null }) }} />
+        </View>
       </View>
     </ScrollView>
     </View>

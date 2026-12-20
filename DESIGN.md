@@ -31,7 +31,7 @@ computer: pai daemon            │  identity proof, then JSON-RPC
             └─ a driver per harness: claude.ts, codex.ts, local.ts
 ```
 
-One device is one `Pai` (`packages/pai/src/node.ts`): a folder (its key
+One device is one `Pai` (`packages/core/src/node.ts`): a folder (its key
 pair, its Corestore), the identity's keys, a Hyperswarm, and the services
 it offers its identity's other devices. The computer's service is the
 `Host`; the phone offers none and calls the computers'.
@@ -76,7 +76,7 @@ Devices join a topic derived from the secret (HKDF, `topic`), and each
 connection opens one Protomux channel, `pai/v1`, beside the store's
 replication.
 
-- **Handshake:** the protocol version (1) and a proof: the identity, and
+- **Handshake:** the protocol version (2) and a proof: the identity, and
   an HMAC (HKDF of the secret, `auth`) over the connection's handshake
   hash, the sender's key and the identity. A wrong version or proof
   closes the connection.
@@ -93,7 +93,7 @@ replication.
 
 ## Hosting agents (`pai daemon`)
 
-The daemon is a `Pai` with a `Host` (`packages/pai/src/host/`) as its
+The daemon is a `Pai` with a `Host` (`packages/core/src/host/`) as its
 service: the agents it keeps for its identity's phones to start,
 configure, talk to and approve. Its methods (`pai/host/*`) are served only
 to the identity's other devices, so there's no other auth. The phone finds
@@ -180,6 +180,76 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   the diff against `HEAD` and new files, up to 400 KB. A local agent has
   no folder.
 
+## Group chats and workflows (the work base)
+
+An identity's groups and workflows live in its **work base**
+(`packages/core/src/work/`): a second Autobase, beside the devices base,
+replicated between all its devices on the same connections, and encrypted
+with a key derived from the identity's secret (HKDF, `work`). A busy chat
+never touches the devices base, which decides who's in.
+
+- **Its key** is in the devices base: the first `work.base {key}` wins.
+  The identity's creator makes it (in its store's `work` namespace), or
+  with the creator removed, the device with the lowest key; so a device
+  that was away, and hasn't heard of the one made meanwhile, doesn't make
+  another. A device that has been connected to another for a minute and
+  still sees none makes one too (the maker may never come back). One that
+  loses a race opens the winner (in `work:<key>`).
+- **Writers** are the identity's devices. The creator writes from the
+  start; any other device asks one that writes (`pai/work/Join` with its
+  writer key, over the identity's own connection), which appends
+  `writer.add`. A writer signs once it has written (`hello`), as in the
+  devices base. When the identity removes a device, a writing device
+  appends `writer.remove` for its writer.
+- **The rules are the coordinator** (`work/state.ts`, a pure `apply`):
+  when a message is posted or a job's result lands, they work out what
+  runs next and post it as a **job**, one turn of one agent. So every
+  replica agrees on what runs, and no device has to stay up to drive it.
+  A job's id is a hash of the op that made it (its writer, its place in
+  that writer's log, and which of the op's jobs it is), so reordering
+  concurrent ops from different devices can't give it another's.
+- **Members** are agents: `{host: device, agent}` for one a computer
+  keeps, `{cloud: agent}` for a cloud agent the phones keep, each with the
+  name mentions use.
+- **A group** has members and messages. `msg.post` puts your message in
+  the thread and posts a job for each member it @mentions (`@` and the
+  name, any case, not inside a word or an address). An agent's reply
+  becomes a message from it, and its own mentions post jobs one **hop**
+  further, up to `MAX_HOPS` (3) per message of yours. A group job's text
+  says who's in the group and holds the thread since that agent last
+  spoke there (up to 20 KB). The agent answers in its own session, so its
+  1:1 chat shows the turn too.
+- **A workflow** is a list of steps: an `agent` step (a prompt, where
+  `{{input}}` is the run's input), a `review` of an earlier step, or an
+  `ask` for the person. `run.start` runs the first step; each step's job
+  gets the previous step's work: its reply, the files it changed, and the
+  diff when it's small. A review's reply ends with `APPROVED`, or else
+  sends the reviewed step back with the review as notes, up to its
+  `rounds`; past that the run fails. An `ask` step waits for
+  `ask.answer`: yes goes on (with a note, if given, as the work to build
+  on), no ends the run. A failed job fails its run; `run.cancel` and
+  `job.cancel` stop them.
+- **Running jobs:** the device that hosts a job's agent claims it
+  (`job.claim`), runs the turn, and posts `job.done` (reply, changed
+  files, diff) or `job.fail`. On a computer, `Worker`
+  (`work/worker.ts`) sends the text to the agent through its host,
+  waiting first if a turn of its own is running, and compares the
+  folder's git diff before and after for what the turn changed;
+  approvals in it reach the phone like any, but its end isn't pushed
+  (its group or run shows it). A job claimed here that isn't running
+  (the computer stopped mid-turn) fails rather than run twice. A cloud
+  agent's job runs on a
+  phone that keeps the agent, while the app is open
+  (`apps/mobile/src/cloud-worker.ts`); its claim lapses after 10 minutes
+  without a result, so another phone may take it; one claimed there when
+  the app closed fails. A job stopped elsewhere stops where it runs.
+- **Notifications:** when a run waits on an `ask` step, the computers
+  that see it append `run.told`; the first one applied pushes "<workflow>
+  needs your OK", so the person hears once.
+- **Bounds:** 64 groups, 64 workflows of up to 20 steps, 16 members, the
+  last 1000 messages per group and 50 runs per workflow; a reply up to
+  20 KB, a diff up to 100 KB (past that, only the file list).
+
 ## The command line
 
 One folder per computer (`~/.pai`, `PAI_HOME`, or `--home`): `agent.key`,
@@ -203,7 +273,8 @@ remove`.
 The app (`apps/mobile`) runs pai in a Bare worklet (react-native-bare-kit):
 `PhoneNode` (`packages/worklet/src/node.ts`) is one `Pai` with no service,
 served to the app as newline-delimited JSON over the worklet's IPC
-(`ipc.ts`): `init`, `status`, `join`, `hosts`, `host`, `leave`, `wipe`.
+(`ipc.ts`): `init`, `status`, `join`, `hosts`, `host`, `work`,
+`messages`, `change` (the work ops the app makes), `leave`, `wipe`.
 Its keys (the device's key pair, the identity's key and secret) live in the
 OS's key store, handed over at start; its store lives in the app's
 storage. The worklet is suspended with the app, and the swarm winds down
@@ -221,7 +292,7 @@ and comes back with it.
 ## Source layout
 
 ```
-packages/pai/src/
+packages/core/src/
   node.ts               Pai: a device of an identity (connections, admission, services, pairing codes)
   identity.ts           making and joining an identity
   pairing.ts            pairing codes: making one, and both sides of using it
@@ -235,8 +306,11 @@ packages/pai/src/
   host/push.ts          notifications through Expo Push
   host/approver.ts      the permission prompt tool Claude Code agents ask
   host/methods.ts       the host's method names
-  cli/                  the pai command, its folder, its control server
+  work/                 the work base: groups, workflows and jobs (state.ts), and the worker that runs a computer's jobs
   util/                 Autobase replicas, files, the storage lock, process groups
+apps/cli/src/
+  bin.ts                the pai command
+  cli/                  its commands, its folder (config.ts), its control server (control.ts)
 packages/worklet/       pai's core for Bare (the phone): PhoneNode, its IPC, Node built-ins mapped to Bare's
 apps/mobile/            the phone app (Expo)
 packages/config/        the shared tsconfig
@@ -244,7 +318,10 @@ packages/config/        the shared tsconfig
 
 ## Limits
 
-One chat per agent; a cloud agent sends no notifications (the phone polls
+One session per agent, shared by its 1:1 chat and its groups and
+workflows; a workflow is a chain (no branches or parallel steps); a cloud
+agent's group or workflow turns run only while a phone that keeps it has
+the app open; a cloud agent sends no notifications (the phone polls
 its session only while the app is open); a Codex agent's cost isn't
 known; a local agent has no tools; a computer must be on and running
 `pai daemon` for its agents to run.

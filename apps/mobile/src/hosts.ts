@@ -1,6 +1,6 @@
 // Your computers that host agents (pai daemon), reached through
 // pai's worklet as devices of your identity: their agents, and a live
-// chat with each (packages/pai/src/host/host.ts has the methods).
+// chat with each (packages/core/src/host/host.ts has the methods).
 import { useCallback, useEffect, useState } from 'react'
 import { pai } from './worklet'
 import { hostItems } from './chat'
