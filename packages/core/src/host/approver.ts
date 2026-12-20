@@ -7,7 +7,7 @@
 
 export const APPROVER_TOOL = 'mcp__pai_host__approve'
 
-export const APPROVER_SCRIPT = `// Written by pai host (packages/pai/src/host/approver.ts). Do not edit.
+export const APPROVER_SCRIPT = `// Written by pai host (packages/core/src/host/approver.ts). Do not edit.
 const net = require('node:net')
 const readline = require('node:readline')
 const [socket, token] = [process.env.PAI_HOST_SOCKET, process.env.PAI_HOST_TOKEN]

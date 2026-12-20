@@ -48,7 +48,7 @@ npm yet, so build it from source:
 ```sh
 git clone https://github.com/natzcam/pai && cd pai
 pnpm install && pnpm build
-(cd packages/pai && pnpm add --global "link:$PWD")   # puts `pai` on your PATH
+(cd apps/cli && pnpm add --global "link:$PWD")   # puts `pai` on your PATH
 ```
 
 `pnpm add --global` needs pnpm's global bin folder on your PATH (`pnpm setup`
@@ -145,7 +145,8 @@ A pnpm workspace, run with [Turborepo](https://turborepo.com):
 
 | Package | What it is |
 | --- | --- |
-| `packages/pai` | `pai`: the device core, the host and the `pai` command |
+| `apps/cli` | `pai`: the `pai` command, with the daemon |
+| `packages/core` | `@pai/core`: the device core and the host |
 | `packages/worklet` | `@pai/worklet`: pai's core for Bare, for the phone |
 | `apps/mobile` | `@pai/mobile`: the phone app (Expo) |
 | `packages/config` | `@pai/config`: the shared tsconfig |
@@ -153,8 +154,8 @@ A pnpm workspace, run with [Turborepo](https://turborepo.com):
 ```sh
 pnpm install
 pnpm typecheck
-pnpm test        # every package's tests; pai's run on a local HyperDHT testnet
-pnpm build       # pai: tsup bundle + tsc declarations into packages/pai/dist/
+pnpm test        # every package's tests; the core's and the CLI's run on a local HyperDHT testnet
+pnpm build       # the core into packages/core/dist/, the CLI (core bundled in) into apps/cli/dist/
 ```
 
 How it works is in [DESIGN.md](DESIGN.md); what may come next, in

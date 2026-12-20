@@ -1,5 +1,5 @@
 // Your group chats and workflows: the identity's work base, shared by all
-// your devices (packages/pai/src/work). The app reads it through pai's
+// your devices (packages/core/src/work). The app reads it through pai's
 // worklet and changes it with ops; the computers that host the agents run
 // their turns and post the results, which come back here as changes.
 import { useCallback, useEffect, useState } from 'react'

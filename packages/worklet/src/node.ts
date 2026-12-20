@@ -2,7 +2,7 @@
 // drive the agents their computers host. It joins with a device invite
 // (`pai device invite` on one of the identity's computers), then finds the
 // computers that host agents among the identity's connected devices and
-// calls their host methods (packages/pai/src/host). It has no transport
+// calls their host methods (packages/core/src/host). It has no transport
 // of its own; ipc.ts serves it to the app over the worklet's IPC.
 //
 // Its keys (the device's key pair, and the identity's key and secret)
@@ -14,10 +14,10 @@ import { EventEmitter } from 'node:events'
 import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import HyperDHT from 'hyperdht'
-import { Pai } from '../../pai/src/node.js'
-import { joinDevice } from '../../pai/src/identity.js'
-import { HOST_METHODS, HOST_PREFIX } from '../../pai/src/host/methods.js'
-import type { Message, Work, WorkOp } from '../../pai/src/work/state.js'
+import { Pai } from '../../core/src/node.js'
+import { joinDevice } from '../../core/src/identity.js'
+import { HOST_METHODS, HOST_PREFIX } from '../../core/src/host/methods.js'
+import type { Message, Work, WorkOp } from '../../core/src/work/state.js'
 
 // What the app keeps in the OS's key store: this phone's name, its device
 // key pair (the secret key, hex: the public key is its last 32 bytes), and

@@ -1,6 +1,6 @@
 // Notifications, for one reason: pai runs only while the app is open, and
 // an agent on one of your computers that needs your yes, or is done,
-// shouldn't wait for you to look. The computer (packages/pai/src/host)
+// shouldn't wait for you to look. The computer (packages/core/src/host)
 // sends them itself through Expo Push, with no server of pai's in between:
 // this phone hands its Expo push token to each of your computers it finds
 // (pai/host/SetPush, over your identity's own connections, so only your

@@ -1,11 +1,11 @@
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { Host } from '../../pai/src/host/host.js'
-import { createIdentity } from '../../pai/src/identity.js'
-import { Pai } from '../../pai/src/node.js'
-import { loadKeyPair } from '../../pai/src/store/key-file.js'
-import { useTestnet, waitFor } from '../../pai/test/helpers.js'
+import { Host } from '../../core/src/host/host.js'
+import { createIdentity } from '../../core/src/identity.js'
+import { Pai } from '../../core/src/node.js'
+import { loadKeyPair } from '../../core/src/store/key-file.js'
+import { useTestnet, waitFor } from '../../core/test/helpers.js'
 import { PhoneNode } from '../src/node.js'
 
 describe('PhoneNode', () => {

@@ -9,7 +9,7 @@ import type { Job } from './work'
 import { pai } from './worklet'
 
 // How long a claim holds before another phone may take the job (as in
-// packages/pai/src/work/state.ts).
+// packages/core/src/work/state.ts).
 const LEASE = 10 * 60_000
 
 export function useCloudWorker (device: string | null): void {

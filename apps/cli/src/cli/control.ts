@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { timingSafeEqual } from 'node:crypto'
-import type { Pai } from '../node.js'
+import type { Pai } from '@pai/core'
 
 export interface DeviceList {
   identity: string

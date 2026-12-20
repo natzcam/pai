@@ -4,7 +4,7 @@
 // identity, makes a Claude Code agent in a folder it picks on the host,
 // chats with it, says no to a permission request and sees the agent told,
 // and reads the file the agent wrote in the folder's changes. Claude Code
-// is a stand-in (packages/pai/test/fake-claude.cjs) that asks for permission the way the
+// is a stand-in (packages/core/test/fake-claude.cjs) that asks for permission the way the
 // real one does, through the host's approver.
 //
 //   pnpm e2e:agents [--apk path/to/app.apk]
@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { PACKAGE, adb, containing, exactly, find, sleep, step, tap, type } from './android.mjs'
 
 const appDir = path.dirname(path.dirname(fileURLToPath(import.meta.url)))
-const bin = path.join(appDir, '..', '..', 'packages', 'pai', 'dist', 'bin.js')
+const bin = path.join(appDir, '..', 'cli', 'dist', 'bin.js')
 const apk = process.argv.includes('--apk') ? process.argv[process.argv.indexOf('--apk') + 1] : path.join(appDir, 'android', 'app', 'build', 'outputs', 'apk', 'release', 'app-release.apk')
 
 const work = mkdtempSync(path.join(tmpdir(), 'pai-agents-'))
@@ -34,7 +34,7 @@ let daemon = null
 try {
   step('a fresh identity on this computer, hosting agents in a folder of code')
   for (const dir of [desk, path.join(code, 'app'), fakes]) mkdirSync(dir, { recursive: true })
-  copyFileSync(path.join(appDir, '..', '..', 'packages', 'pai', 'test', 'fake-claude.cjs'), path.join(fakes, 'claude'))
+  copyFileSync(path.join(appDir, '..', '..', 'packages', 'core', 'test', 'fake-claude.cjs'), path.join(fakes, 'claude'))
   chmodSync(path.join(fakes, 'claude'), 0o755)
   execFileSync('git', ['init', '-q'], { cwd: path.join(code, 'app') })
   pai('init', '--name', 'desk')

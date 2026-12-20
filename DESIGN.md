@@ -31,7 +31,7 @@ computer: pai daemon            │  identity proof, then JSON-RPC
             └─ a driver per harness: claude.ts, codex.ts, local.ts
 ```
 
-One device is one `Pai` (`packages/pai/src/node.ts`): a folder (its key
+One device is one `Pai` (`packages/core/src/node.ts`): a folder (its key
 pair, its Corestore), the identity's keys, a Hyperswarm, and the services
 it offers its identity's other devices. The computer's service is the
 `Host`; the phone offers none and calls the computers'.
@@ -93,7 +93,7 @@ replication.
 
 ## Hosting agents (`pai daemon`)
 
-The daemon is a `Pai` with a `Host` (`packages/pai/src/host/`) as its
+The daemon is a `Pai` with a `Host` (`packages/core/src/host/`) as its
 service: the agents it keeps for its identity's phones to start,
 configure, talk to and approve. Its methods (`pai/host/*`) are served only
 to the identity's other devices, so there's no other auth. The phone finds
@@ -183,7 +183,7 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
 ## Group chats and workflows (the work base)
 
 An identity's groups and workflows live in its **work base**
-(`packages/pai/src/work/`): a second Autobase, beside the devices base,
+(`packages/core/src/work/`): a second Autobase, beside the devices base,
 replicated between all its devices on the same connections, and encrypted
 with a key derived from the identity's secret (HKDF, `work`). A busy chat
 never touches the devices base, which decides who's in.
@@ -292,7 +292,7 @@ and comes back with it.
 ## Source layout
 
 ```
-packages/pai/src/
+packages/core/src/
   node.ts               Pai: a device of an identity (connections, admission, services, pairing codes)
   identity.ts           making and joining an identity
   pairing.ts            pairing codes: making one, and both sides of using it
@@ -306,9 +306,11 @@ packages/pai/src/
   host/push.ts          notifications through Expo Push
   host/approver.ts      the permission prompt tool Claude Code agents ask
   host/methods.ts       the host's method names
-  cli/                  the pai command, its folder, its control server
   work/                 the work base: groups, workflows and jobs (state.ts), and the worker that runs a computer's jobs
   util/                 Autobase replicas, files, the storage lock, process groups
+apps/cli/src/
+  bin.ts                the pai command
+  cli/                  its commands, its folder (config.ts), its control server (control.ts)
 packages/worklet/       pai's core for Bare (the phone): PhoneNode, its IPC, Node built-ins mapped to Bare's
 apps/mobile/            the phone app (Expo)
 packages/config/        the shared tsconfig

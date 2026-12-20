@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import type { IdentityKeys } from '../identity.js'
+import type { IdentityKeys } from '@pai/core'
 
 export interface Env {
   cwd: string

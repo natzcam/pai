@@ -110,7 +110,7 @@ addons (`app.config.js`). Before the first store release:
 
 ## Push notifications
 
-The computers push through Expo Push (packages/pai/src/host/push.ts), to
+The computers push through Expo Push (packages/core/src/host/push.ts), to
 the token `src/notifications.ts` gets. A token needs credentials outside
 this repo:
 

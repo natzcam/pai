@@ -4,8 +4,7 @@
 // agents pai has no driver for yet, so `pai init` can say what the phone
 // will be able to start here.
 
-import { LOCAL_SERVERS, localServers } from '../host/local.js'
-import { onPath } from '../util/files.js'
+import { LOCAL_SERVERS, localServers, onPath } from '@pai/core'
 
 export interface Found {
   name: string

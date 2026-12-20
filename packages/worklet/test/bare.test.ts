@@ -8,11 +8,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Duplex } from 'node:stream'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { Host } from '../../pai/src/host/host.js'
-import { createIdentity } from '../../pai/src/identity.js'
-import { Pai } from '../../pai/src/node.js'
-import { loadKeyPair } from '../../pai/src/store/key-file.js'
-import { useTestnet, waitFor } from '../../pai/test/helpers.js'
+import { Host } from '../../core/src/host/host.js'
+import { createIdentity } from '../../core/src/identity.js'
+import { Pai } from '../../core/src/node.js'
+import { loadKeyPair } from '../../core/src/store/key-file.js'
+import { useTestnet, waitFor } from '../../core/test/helpers.js'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
 const require = createRequire(join(here, 'package.json'))

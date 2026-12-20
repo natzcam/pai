@@ -30,7 +30,7 @@
     "clean": {
       "cache": false
     },
-    "pai#test": {
+    "@pai/core#test": {
       "dependsOn": [
         "^build"
       ],
