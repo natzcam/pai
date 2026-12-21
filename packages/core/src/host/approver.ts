@@ -1,6 +1,7 @@
-// The pai_host MCP server a host's Claude Code agents run (claude
-// --mcp-config): a tiny stdio server that hands each call to the host
-// over a local socket and waits for the answer, however long that takes.
+// The pai_host MCP server a host's Claude Code and Antigravity agents run
+// (claude --mcp-config, agy acp's session/new): a tiny stdio server
+// that hands each call to the host over a local socket and waits for the
+// answer, however long that takes.
 // Its tools: `approve`, Claude Code's permission prompt tool (claude
 // --permission-prompt-tool), and, when PAI_HOST_TOOLS is set, pai's own
 // (pai-tools.ts). The host writes it to a file at start (approver.cjs),

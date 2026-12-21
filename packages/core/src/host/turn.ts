@@ -1,5 +1,5 @@
 // One turn of a host agent, whatever runs it (claude.ts, codex.ts,
-// local.ts): what the host gives a harness's driver, and what it gets
+// antigravity.ts, local.ts): what the host gives a harness's driver, and what it gets
 // back. The driver turns the harness's output into chat events and asks
 // the person, through the host, before anything that needs their yes.
 
@@ -13,9 +13,9 @@ export const AGENT_MODES = ['ask', 'edits', 'read'] as const
 export type AgentMode = typeof AGENT_MODES[number]
 
 // claude: Claude Code (claude -p). codex: Codex (codex app-server).
-// local: a model behind an OpenAI-compatible API (Ollama, LM Studio), with
-// no tools.
-export const AGENT_HARNESSES = ['claude', 'codex', 'local'] as const
+// antigravity: Google Antigravity (agy acp). local: a model behind an
+// OpenAI-compatible API (Ollama, LM Studio), with no tools.
+export const AGENT_HARNESSES = ['claude', 'codex', 'antigravity', 'local'] as const
 export type AgentHarness = typeof AGENT_HARNESSES[number]
 
 export interface HostAgent {
@@ -31,7 +31,7 @@ export interface HostAgent {
   // Tools the person said may always run, for this agent.
   allowed: string[]
   // The harness's own conversation (Claude Code's session, Codex's
-  // thread); a local agent's conversation is its chat history.
+  // thread, Antigravity's conversation); a local agent's conversation is its chat history.
   session: string | null
   created: number
 }
@@ -72,6 +72,8 @@ export interface TurnContext {
   // Claude Code's permission prompt tool: its MCP config file to write,
   // and what the approver needs to reach the host.
   approver: { mcp: string, script: string, socket: string, token: string }
+  // The folder with the hook that gates an Antigravity agent's tools.
+  gate: string
 }
 
 export interface TurnResult {
@@ -93,6 +95,7 @@ export const ENV_KEEP = [
   'HOME', 'PATH', 'USER', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ',
   'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
   'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL',
+  'GEMINI_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS',
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'
 ]
 

@@ -1,6 +1,6 @@
 // pai's own tools, which every host agent with tools gets, whatever runs
-// it (Claude Code through the pai_host MCP server: approver.ts; Codex as
-// dynamic tools: codex.ts): ask the person a question with options,
+// it (Claude Code and Antigravity through the pai_host MCP server:
+// approver.ts; Codex as dynamic tools: codex.ts): ask the person a question with options,
 // propose a plan for their go-ahead, and suggest next steps, which the
 // phone shows as buttons that fill the message box (they never act by
 // themselves).
@@ -62,7 +62,7 @@ export const PAI_TOOLS: Array<{ name: PaiToolName, description: string, inputSch
 ]
 
 // What the agent is told about them.
-export const PAI_GUIDE = `The person follows this conversation on their phone, through pai. It has tools for that (in Claude Code, prefixed mcp__pai_host__):
+export const PAI_GUIDE = `The person follows this conversation on their phone, through pai. It has tools for that (in Claude Code, prefixed mcp__pai_host__; in Antigravity, on the pai_host MCP server):
 - ask_user: when you need them to choose or decide, ask with options instead of asking in your reply.
 - propose_plan: before a change of several steps, show the plan and wait for their go-ahead.
 - suggest_next: when you end your turn with something they might do next (run the tests, commit, look at something), offer up to ${MAX_SUGGESTIONS} next steps.

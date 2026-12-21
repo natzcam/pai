@@ -3,15 +3,15 @@
 Your coding agents, from your phone: peer to peer, no servers in between
 
 pai puts agent work on your phone. Install pai on a computer, and from the
-app you start agents there: Claude Code or Codex in a folder you pick, or a
-local model (Ollama, LM Studio). Chat with them, watch each tool call, say
+app you start agents there: Claude Code, Codex or Antigravity in a folder
+you pick, or a local model (Ollama, LM Studio). Chat with them, watch each tool call, say
 yes or no to what they ask permission for, and read what they changed.
 When one needs you while the app is closed, your phone gets a
 notification.
 
 The vendors' own apps drive their own agent. pai drives all of yours in one
-place, on your own machines: Claude Code, Codex and local models, each with
-its own login, side by side. Phone and computer reach each other directly
+place, on your own machines: Claude Code, Codex, Antigravity and local
+models, each with its own login, side by side. Phone and computer reach each other directly
 over [Holepunch](https://holepunch.to/), even behind home routers, as
 devices of one identity: yours. Nothing of pai's sits in between.
 
@@ -28,7 +28,7 @@ pai status                      # how it's doing
 ```mermaid
 flowchart LR
   phone["Phone<br/>the pai app"]
-  laptop["Laptop<br/>pai daemon: Claude Code, Codex"]
+  laptop["Laptop<br/>pai daemon: Claude Code, Codex, Antigravity"]
   desk["Desktop<br/>pai daemon: Ollama"]
   expo["Expo Push"]
 
@@ -51,6 +51,7 @@ pnpm install && pnpm build
 `pnpm add --global` needs pnpm's global bin folder on your PATH (`pnpm setup`
 does that once). Install the agents you want on the computer too: [Claude
 Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex),
+[Antigravity](https://antigravity.google/docs/cli) (`agy`),
 [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai). Each uses
 its own login.
 
@@ -60,8 +61,8 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
 
 1. **On your computer:** `pai init` makes your identity, with this computer
    as its first device (in `~/.pai`, or `PAI_HOME`; keep it private). It
-   shows the agents it finds here (Claude Code, Codex, Ollama, LM Studio,
-   other OpenAI-compatible servers, and agents pai can't drive yet, like
+   shows the agents it finds here (Claude Code, Codex, Antigravity, Ollama,
+   LM Studio, other OpenAI-compatible servers, and agents pai can't drive yet, like
    Gemini CLI), asks, with Claude Code, for a config folder of the agents'
    own, and starts the daemon: in the
    background if you say so (a systemd user service on Linux, a launchd
@@ -80,11 +81,11 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    its agents. New agent makes one: where it runs, what runs it, its folder
    (or, for a local model, the model), and what it may do on its own:
 
-   | Mode | Claude Code | Codex |
-   | --- | --- | --- |
-   | Ask me | anything that needs permission waits for you | untrusted, read-only sandbox |
-   | Edits are fine | edits in its folder go ahead; the rest asks | untrusted, workspace-write sandbox |
-   | Read only | only Read, Grep, Glob; never asks | never asks, read-only sandbox |
+   | Mode | Claude Code | Codex | Antigravity |
+   | --- | --- | --- | --- |
+   | Ask me | anything that needs permission waits for you | untrusted, read-only sandbox | edits, and commands that do more than read, wait for you |
+   | Edits are fine | edits in its folder go ahead; the rest asks | untrusted, workspace-write sandbox | edits in its folder go ahead; the rest asks |
+   | Read only | only Read, Grep, Glob; never asks | never asks, read-only sandbox | only reads files and runs commands that just read (`ls`, `grep`, `git diff`), in its folder; never asks |
 
    A local model only talks (no tools), so it never asks.
 

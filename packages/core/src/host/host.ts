@@ -6,9 +6,9 @@
 //
 // An agent is a config this host keeps (a harness, a folder, a model,
 // instructions, how much it may do on its own) with one chat: Claude
-// Code's session or Codex's thread, resumed turn after turn, or, for a
-// local model, the chat's own history. Each harness has a driver
-// (claude.ts, codex.ts, local.ts) that runs a turn and turns what it does
+// Code's session, Codex's thread or Antigravity's conversation, resumed
+// turn after turn, or, for a local model, the chat's own history. Each
+// harness has a driver (claude.ts, codex.ts, antigravity.ts, local.ts) that runs a turn and turns what it does
 // into events: the person's message, the reply as it streams, each tool
 // call and its result, permission requests, and the end of the turn.
 // Permission requests wait for the person's answer, however long that
@@ -31,6 +31,8 @@ import { PaiRpcError } from '../errors.js'
 import { atomicWrite, onPath, readJson } from '../util/files.js'
 import { killGroup } from '../util/spawn.js'
 import { APPROVER_SCRIPT } from './approver.js'
+import { antigravityTurn } from './antigravity.js'
+import { writeGate } from './antigravity-gate.js'
 import { claudeTurn } from './claude.js'
 import { codexTurn } from './codex.js'
 import { localServers, localTurn, localUrl } from './local.js'
@@ -50,10 +52,11 @@ export type { AgentHarness, AgentMode, HostAgent }
 const HARNESSES = [
   { name: 'claude', bin: 'claude' },
   { name: 'codex', bin: 'codex' },
+  { name: 'antigravity', bin: 'agy' },
   { name: 'local', bin: null }
 ] as const
 
-const DRIVERS: Record<AgentHarness, (ctx: TurnContext) => Promise<TurnResult>> = { claude: claudeTurn, codex: codexTurn, local: localTurn }
+const DRIVERS: Record<AgentHarness, (ctx: TurnContext) => Promise<TurnResult>> = { claude: claudeTurn, codex: codexTurn, antigravity: antigravityTurn, local: localTurn }
 
 // Bumped when an agent's session is reset (a new chat, another folder), so
 // a turn that was running then doesn't put its session back.
@@ -111,7 +114,7 @@ export interface HostOptions {
   notifyAfter?: number
   pushUrl?: string
   // Commands for the harnesses (tests).
-  bins?: Partial<Record<'claude' | 'codex', string>>
+  bins?: Partial<Record<Exclude<AgentHarness, 'local'>, string>>
 }
 
 const MAX_AGENTS = 100
@@ -209,6 +212,7 @@ export class Host {
     // No home folder (a service user's, deleted): browsing starts at the top.
     this.#home = await realpath(resolve(this.#opts.home ?? homedir())).catch(() => resolve('/'))
     await writeFile(join(this.#dir, 'approver.cjs'), APPROVER_SCRIPT)
+    await writeGate(join(this.#dir, 'antigravity'))
     const saved = await readJson<{ agents?: HostAgent[] }>(join(this.#dir, 'agents.json'))
     for (const a of saved?.agents ?? []) this.#agents.set(a.id, { ...a, url: a.url ?? null, allowed: a.allowed ?? [] })
     await Promise.all([...this.#agents.keys()].map(async (id) => { await this.#loadLast(id) }))
@@ -322,7 +326,7 @@ export class Host {
   #resume (a: HostAgent): string | null {
     if (a.session === null || a.harness === 'local') return null
     const dir = this.#opts.claudeConfigDir
-    const run = a.harness === 'claude' ? `${dir ? `CLAUDE_CONFIG_DIR=${quote(dir)} ` : ''}claude --resume ${quote(a.session)}` : `codex resume ${quote(a.session)}`
+    const run = a.harness === 'claude' ? `${dir ? `CLAUDE_CONFIG_DIR=${quote(dir)} ` : ''}claude --resume ${quote(a.session)}` : a.harness === 'codex' ? `codex resume ${quote(a.session)}` : `agy --conversation ${quote(a.session)}`
     return `cd ${quote(a.cwd)} && ${run}`
   }
 
@@ -695,7 +699,7 @@ export class Host {
     const ctx: TurnContext = {
       agent: { ...a, allowed: [...a.allowed] },
       text,
-      bin: a.harness === 'local' ? '' : this.#opts.bins?.[a.harness] ?? a.harness,
+      bin: a.harness === 'local' ? '' : this.#opts.bins?.[a.harness] ?? HARNESSES.find((h) => h.name === a.harness)!.bin!,
       env: this.#env,
       signal: run.abort.signal,
       pids: { add: (pid) => this.#pids.add(pid), delete: (pid) => this.#pids.delete(pid) },
@@ -706,7 +710,8 @@ export class Host {
       question: run.quiet ? async () => null : async (ask) => await this.#question(a.id, ask),
       paiTool: run.quiet ? null : async (tool, args) => await this.#paiTool(a.id, tool, args),
       history: async () => await this.#conversation(a.id, userSeq),
-      approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token }
+      approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token },
+      gate: join(this.#dir, 'antigravity')
     }
     const r = await DRIVERS[a.harness](ctx)
     // A reset during the turn stands.
@@ -786,7 +791,7 @@ export class Host {
     return { ok: true, text: answerText(ask, await this.#question(agent, ask, gone)) }
   }
 
-  // A call from a Claude Code turn's MCP server (approver.ts): a
+  // A call from a Claude Code or Antigravity turn's MCP server (approver.ts): a
   // permission request, or one of pai's own tools.
   #onApprover (conn: Socket): void {
     let buf = ''
