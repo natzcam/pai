@@ -81,8 +81,8 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     const id = u?.toolCallId
     if (typeof id !== 'string') return
     const over = u.status === 'completed' || u.status === 'failed'
-    // One that failed ran too if it has an output (not just a reason).
-    const ran = u.status === 'completed' || (u.status === 'failed' && typeof u.rawOutput === 'object' && u.rawOutput !== null)
+    // One that failed ran too if it has an exit code (a refused one hasn't).
+    const ran = u.status === 'completed' || (u.status === 'failed' && typeof u.rawOutput?.exit_code === 'number')
     if (ran && !HARMLESS.includes(u.name)) {
       const said = gateSaid(log, id)
       // The gate never saw it, or it ran without the yes the gate wanted.
@@ -124,13 +124,13 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     // pai's own question: asked now, for its tool to return (a tool has
     // only minutes to answer; this waits as long as it takes).
     if (isOwn(call) && call.name === 'call_mcp_tool' && said === 'force_ask') {
-      await Promise.race([ctx.askAhead(call.rawInput.ToolName, call.rawInput.Arguments), stopped])
+      await Promise.race([ctx.askAhead(call.rawInput.ToolName, call.rawInput.Arguments, (cancel) => { asking.set(id, cancel) }), stopped])
+      asking.delete(id)
       allowed.add(id)
       return outcome(options, true)
     }
     // What the gate allows needs nobody's yes, and one that may only read
-    // asks nobody: what would ask is a no.
-    // A stop answers what's still waiting, or the turn couldn't end.
+    // asks nobody: what would ask is a no. A stop answers what's still waiting, or the turn couldn't end.
     const allow = said === 'allow' || (a.mode !== 'read' && await Promise.race([ctx.ask(name, input, { always: said !== 'protected', gone: (cancel) => { asking.set(id, cancel) } }).then((v) => v.allow), stopped]))
     asking.delete(id)
     if (allow) allowed.add(id)

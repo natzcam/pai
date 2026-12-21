@@ -68,8 +68,9 @@ export interface TurnContext {
   // workflow's, which nobody follows live).
   paiTool: ((name: PaiToolName, args: unknown) => Promise<{ ok: boolean, text: string }>) | null
   // Asks what one of pai's tools would (a question, a plan) before the
-  // harness calls it, and keeps the answer for when it does.
-  askAhead: (name: PaiToolName, args: unknown) => Promise<void>
+  // harness calls it, and keeps the answer for when it does. `gone` gets
+  // what withdraws it.
+  askAhead: (name: PaiToolName, args: unknown, gone: (cancel: () => void) => void) => Promise<void>
   // The chat so far, oldest first, without this turn (a local agent's
   // conversation).
   history: () => Promise<Array<{ role: 'user' | 'assistant', content: string }>>
@@ -99,7 +100,7 @@ export const ENV_KEEP = [
   'HOME', 'PATH', 'USER', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ',
   'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
   'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL',
-  'GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL', 'AGY_ADC_AUTH', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS',
+  'GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL', 'AGY_ADC_AUTH', 'AGY_CA_CERT', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS',
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'
 ]
 

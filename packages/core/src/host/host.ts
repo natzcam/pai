@@ -711,8 +711,11 @@ export class Host {
       // nobody: its questions go unanswered.
       question: run.quiet ? async () => null : async (ask) => await this.#question(a.id, ask),
       paiTool: run.quiet ? null : async (tool, args) => await this.#paiTool(a.id, tool, args),
-      askAhead: async (tool, args) => {
-        if (!run.quiet) run.ahead.set(aheadKey(tool, args), await this.#paiTool(a.id, tool, args))
+      askAhead: async (tool, args, gone) => {
+        if (run.quiet) return
+        let withdrawn = false
+        const said = await this.#paiTool(a.id, tool, args, (cancel) => { gone(() => { withdrawn = true; cancel() }) })
+        if (!withdrawn) run.ahead.set(aheadKey(tool, args), said)
       },
       history: async () => await this.#conversation(a.id, userSeq),
       approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token },

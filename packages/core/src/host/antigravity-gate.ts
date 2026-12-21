@@ -95,18 +95,18 @@ const READERS = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'egrep', 'fgrep', 'r
 const GIT_READS = ['status', 'log', 'diff', 'show']
 // Options with which these write, run something, follow links out of the
 // folder, or read the names of files to read.
-const GREP = /^-[^-]*[RS]|^--d/
+const GREP = /^-[^-]*[RSf]|^--d/
 const NOT = {
   ls: /^-[^-]*L|^--de/,
   wc: /^--f/,
   grep: GREP,
   egrep: GREP,
   fgrep: GREP,
-  rg: /^-[^-]*[Lz]|^--(pre|host|fo|se)/,
+  rg: /^-[^-]*[Lzf]|^--(pre|host|fo|se)/,
   find: /^-(exec|ok|delete|fprint|fls|follow|files0|[HLP]*[HL])/,
-  du: /^-[^-]*[DHL]|^--(de|files)/,
+  du: /^-[^-]*[DHLX]|^--(de|files)/,
   stat: /^-[^-]*L|^--de/,
-  git: /^--(o|ext|text)/
+  git: /^-O|^--(o|ext|text)/
 }
 // What a command may be given besides what it runs, without mattering.
 const NOTES = ['CommandLine', 'WaitMsBeforeAsync', 'NotificationTimeoutSeconds', 'toolSummary', 'toolAction']
@@ -114,7 +114,7 @@ const NOTES = ['CommandLine', 'WaitMsBeforeAsync', 'NotificationTimeoutSeconds',
 // Whether a command only reads, and only in \`cwd\`.
 function reads (args, cwd) {
   // Anything else it's given (another folder, no sandbox) matters.
-  if (typeof cwd !== 'string' || Object.keys(args).some((k) => !NOTES.includes(k) && args[k])) return false
+  if (typeof cwd !== 'string' || Object.keys(args).some((k) => !NOTES.includes(k) && args[k] && !(k === 'Cwd' && real(String(args.Cwd)) === real(cwd)))) return false
   const list = typeof args.CommandLine === 'string' ? commands(args.CommandLine) : null
   if (list === null || list.length === 0) return false
   return list.every((words) => {
@@ -159,11 +159,11 @@ function decide (call, e) {
   if (name === 'read_file' && mode === 'read' && !readable(args.Path, e)) return { decision: 'deny', reason: 'This agent may only read in its folder, ' + e.cwd }
   if (name === 'read_file' || name === 'update_steps' || name === 'ask_question') return null
   if (name === 'run_command' && reads(args, e.cwd)) return { decision: 'allow' }
+  // Looking at a task it runs already, or stopping it; not typing into it.
+  if (name === 'manage_task' && !args.Input) return null
   if (mode === 'read') return { decision: 'deny', reason: 'This agent may only read, in its folder. For that it has read_file, and plain ' + READERS.join(', ') + ' (git: ' + GIT_READS.join(', ') + ') commands with no redirects or substitutions.' }
   // A subagent and its agent talking: what either does comes through here.
   if (name === 'search_web' || name === 'send_message') return null
-  // Looking at a task it runs already, or stopping it; not typing into it.
-  if (name === 'manage_task' && !args.Input) return null
   if (name === 'write_file' || name === 'edit_file') {
     const at = plain(args.Path, e.cwd)
     // Its own notes (a plan, a report), kept with its conversation.

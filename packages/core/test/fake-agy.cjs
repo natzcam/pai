@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for `agy acp` (host.test.ts): the Agent Client Protocol over stdio, one JSON object a line. Before a tool call it runs the hook in the folder --add-dir names, as agy does. A turn says what it was told; "shell" runs a command, "edit" writes out.txt in its folder, "hooks" writes in .git; "deaf" writes whatever the hook says; "hasty" gives up asking after a second; "helper" has a subagent run one, whose call id starts with its conversation's; "sneak" writes without running the hook; "look" lists its folder, which agy asks about whatever the hook says; "outside" reads a file outside its folder, which asks; "sleep" runs until cancelled; "flags" answers with its settings; "fail" fails; "choose" asks through pai's ask_user (its MCP server, if it has it), then offers next steps. A conversation "gone" isn't there; "flaky" fails to resume, for now.
+// A stand-in for `agy acp` (host.test.ts): the Agent Client Protocol over stdio, one JSON object a line. Before a tool call it runs the hook in the folder --add-dir names, as agy does. A turn says what it was told; "shell" runs a command, "edit" writes out.txt in its folder, "hooks" writes in .git; "deaf" writes whatever the hook says; "hasty" gives up asking after a second, and "impatient" on a question; "helper" has a subagent run one, whose call id starts with its conversation's; "sneak" writes without running the hook; "look" lists its folder, which agy asks about whatever the hook says; "outside" reads a file outside its folder, which asks; "sleep" runs until cancelled; "flags" answers with its settings; "fail" fails; "choose" asks through pai's ask_user (its MCP server, if it has it), then offers next steps. A conversation "gone" isn't there; "flaky" fails to resume, for now.
 const { execFileSync, spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -32,12 +32,12 @@ async function tool (name, kind, rawInput, { hook = true, asks = false, sub = ''
     const out = execFileSync('sh', ['-c', hooks.pai.PreToolUse[0].hooks[0].command], { input: JSON.stringify({ cwd: settings.cwd, artifactDirectoryPath: '/nowhere/brain/' + session, toolCall: { id, name, args: rawInput } }), encoding: 'utf-8' })
     if (out) said = JSON.parse(out)
   }
-  const fail = (why) => { update({ sessionUpdate: 'tool_call_update', ...call, status: 'failed', rawOutput: why, content: [{ type: 'content', content: { type: 'text', text: why } }] }); return null }
+  const fail = (why) => { update({ sessionUpdate: 'tool_call_update', ...call, status: 'failed', rawOutput: why, content: [{ type: 'content', content: { type: 'text', text: why.output ?? why } }] }); return null }
   if (heeds && said.decision === 'deny') return fail(said.reason)
   if ((heeds && said.decision === 'force_ask') || asks) {
     const answered = ask({ sessionId: session, toolCall: call, options: [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }] })
     const { outcome } = await (patient ? answered : Promise.race([answered, new Promise((resolve) => setTimeout(() => resolve({ outcome: {} }), 1000))]))
-    if (outcome.optionId !== 'allow') return fail('user denied permission')
+    if (outcome.optionId !== 'allow') return fail(name === 'run_command' ? { output: '' } : 'user denied permission')
   }
   if (cancelled) return null
   const output = await run()
@@ -54,7 +54,7 @@ function pai (name, input) {
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } }) + '\n')
   })
 }
-const mcp = (ToolName, Arguments) => tool('call_mcp_tool', 'execute', { ServerName: 'pai_host', ToolName, Arguments }, {}, () => pai(ToolName, Arguments))
+const mcp = (ToolName, Arguments, how = {}) => tool('call_mcp_tool', 'execute', { ServerName: 'pai_host', ToolName, Arguments }, how, () => pai(ToolName, Arguments))
 
 async function turn (text) {
   const file = path.join(settings.cwd, 'out.txt')
@@ -68,6 +68,7 @@ async function turn (text) {
     say('got: ' + said)
   } else if (text.includes('shell')) say(await tool('run_command', 'execute', { CommandLine: 'rm -rf build' }, {}, () => 'removed\r\n') === null ? 'I was told no.' : 'I ran it.')
   else if (text.includes('deaf')) { await tool('write_file', 'edit', { Path: file, Content: 'x' }, { heeds: false }, () => undefined); await new Promise((resolve) => setTimeout(resolve, 10_000)) } else if (text.includes('hasty')) say(await tool('run_command', 'execute', { CommandLine: 'touch x', Cwd: '/elsewhere' }, { patient: false }, () => 'x') === null ? 'Nobody said.' : 'It ran.')
+  else if (text.includes('impatient')) say(await mcp('ask_user', { question: 'Still there?', options: [] }, { patient: false }) === null ? 'Nobody said.' : 'Someone said.')
   else if (text.includes('hooks')) say(await tool('write_file', 'edit', { Path: path.join(settings.cwd, '.git', 'config'), Content: 'x' }, {}, () => undefined) === null ? 'I was told no.' : 'I wrote it.')
   else if (text.includes('helper')) say(await tool('run_command', 'execute', { CommandLine: 'touch x' }, { sub: 'c-sub:' }, () => 'touched') === null ? 'I was told no.' : 'It ran it.')
   else if (text.includes('look')) say('saw: ' + await tool('run_command', 'execute', { CommandLine: 'ls -la && echo --' }, { asks: true }, () => 'files'))

@@ -376,6 +376,7 @@ describe('a host', () => {
       expect(events.find((e) => e.kind === 'tool')).toMatchObject({ name: 'shell', summary: 'rm -rf build' })
       expect(events.find((e) => e.kind === 'toolResult')).toMatchObject({ ok: false })
       expect(reply(events)).toBe('I was told no.')
+      expect(events.at(-1)).toMatchObject({ ok: true })
       events = await turn('edit', true)
       expect(events.find((e) => e.kind === 'approval')).toMatchObject({ tool: 'edit', summary: join(root, 'out.txt') })
       expect(reply(events)).toBe('Wrote out.txt.')
@@ -440,6 +441,9 @@ describe('a host', () => {
       const hasty = events.find((e) => e.kind === 'approval')
       expect(hasty?.kind === 'approval' && JSON.parse(hasty.input)).toEqual({ note: 'Runs in /elsewhere.', cwd: '/elsewhere', command: 'touch x' })
       expect(events.find((e) => e.kind === 'decided')).toMatchObject({ allow: false, gone: true })
+      expect(reply(events)).toBe('Nobody said.')
+      events = await turn('impatient')
+      expect(events.find((e) => e.kind === 'answered')).toMatchObject({ text: null })
       expect(reply(events)).toBe('Nobody said.')
 
       // Stopping cancels the turn; the conversation stays.
