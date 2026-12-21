@@ -12,7 +12,7 @@ import { EditGroup, GroupChat } from './Group'
 import { EditFlow, FlowView, RunView } from './Flow'
 import { useWork } from './work'
 import type { Member, Work } from './work'
-import { Body, Button, Card, Choice, Command, Empty, Field, Header, IOS, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, StateDot, Tabs, radius, since, space, type, useTheme } from './ui'
+import { Body, Button, Card, Choice, Command, Empty, Field, Header, IOS, IconButton, KeyboardScreen, List, ListRow, Note, Row, Rule, Section, Small, StateDot, Tabs, radius, since, space, type, useTheme } from './ui'
 
 type Screen =
   | { at: 'list' }
@@ -189,7 +189,7 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
   return (
     <View style={{ flex: 1 }}>
     <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='add' label='New agent, group or workflow' color={t.accent} onPress={make} /></>} />
-    {filters.length > 2 ? <Tabs tabs={filters} active={active} onPick={setFilter} /> : <View style={[styles.rule, { backgroundColor: t.line }]} />}
+    {filters.length > 2 ? <Tabs tabs={filters} active={active} onPick={setFilter} /> : <Rule />}
     <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
       <View style={styles.notices}>
       {error !== null && <Note color={t.danger}>{error}</Note>}
@@ -446,7 +446,6 @@ function tilde (path: string, home: string): string {
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, gap: space.xs },
   command: { borderRadius: radius.md, borderWidth: 1, paddingHorizontal: space.md, paddingVertical: space.sm, alignSelf: 'flex-start' },
-  rule: { height: StyleSheet.hairlineWidth * 2 },
   notices: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.xs },
   entry: { flexDirection: 'row', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth * 2 },
   entryDot: { height: 22, justifyContent: 'center' },

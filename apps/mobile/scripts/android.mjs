@@ -32,7 +32,7 @@ export async function find (match, { timeout = 60_000, scroll = false } = {}) {
   for (;;) {
     const hit = elements().find((e) => match(e.text) || match(e.label))
     // With scroll, only where a tap reaches it: above the tab bar.
-    if (hit && (!scroll || hit.y < screenHeight() * 0.9)) return hit
+    if (hit && (!scroll || hit.y < screenHeight() * 0.92)) return hit
     if (Date.now() > end) throw new Error(`Not on screen in ${timeout / 1000}s: ${match}`)
     // It may be further down: scroll a little, then look again.
     if (scroll) adb('shell', 'input', 'swipe', '540', '1500', '540', '900', '300')
