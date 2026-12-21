@@ -152,8 +152,10 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   project. It sees every call and makes it ask (`force_ask`, which the
   person's own rules and a project's hooks don't override), refuses it,
   or lets it be. Commands that only read, in the folder, go ahead in every
-  mode, as Antigravity lists and searches with commands. Edits to `.git`,
-  `.agents` and the like always ask. Antigravity runs a call whose hook
+  mode, as Antigravity lists and searches with commands. Edits outside the folder, to `.git`,
+  `.agents` and the like, and to paths it can't be sure of (a `file:`
+  address, a `..`) ask every time (`once` on the `approval`), even when
+  the person always allows edits. Antigravity runs a call whose hook
   failed, so the gate logs what it saw, and the turn stops at a call it
   didn't. A permission request answered no ends Antigravity's turn there,
   so what a `read` agent may not do the gate refuses itself, with why. A local agent is always `read`.

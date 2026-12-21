@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for `agy acp` (host.test.ts): the Agent Client Protocol over stdio, one JSON object a line. Before a tool call it runs the hook in the folder --add-dir names, as agy does. A turn says what it was told; "shell" runs a command, "edit" writes out.txt in its folder, "sneak" writes without running the hook; "look" lists its folder, which agy asks about whatever the hook says; "outside" reads a file outside its folder, which asks; "sleep" runs until cancelled; "flags" answers with its settings; "fail" fails; "choose" asks through pai's ask_user (its MCP server, if it has it), then offers next steps. A conversation "gone" isn't there; "flaky" fails to resume, for now.
+// A stand-in for `agy acp` (host.test.ts): the Agent Client Protocol over stdio, one JSON object a line. Before a tool call it runs the hook in the folder --add-dir names, as agy does. A turn says what it was told; "shell" runs a command, "edit" writes out.txt in its folder, "hooks" writes in .git; "helper" has a subagent run one, whose call id starts with its conversation's; "sneak" writes without running the hook; "look" lists its folder, which agy asks about whatever the hook says; "outside" reads a file outside its folder, which asks; "sleep" runs until cancelled; "flags" answers with its settings; "fail" fails; "choose" asks through pai's ask_user (its MCP server, if it has it), then offers next steps. A conversation "gone" isn't there; "flaky" fails to resume, for now.
 const { execFileSync, spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -16,18 +16,20 @@ let resumed = false
 let asked = 0
 let cancel = null
 const waiting = new Map()
+let cancelled = false
 const update = (u) => send({ method: 'session/update', params: { sessionId: session, update: u } })
 const say = (text) => { for (const part of [text.slice(0, 3), text.slice(3)]) if (part) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: part } }) }
 const ask = (params) => new Promise((resolve) => { const id = 'r' + (++asked); waiting.set(id, resolve); send({ id, method: 'session/request_permission', params }) })
 
 // One tool call, through the hook, and asking when it (or agy's own rules) says so.
-async function tool (name, kind, rawInput, { hook = true, asks = false } = {}, run) {
-  const toolCallId = 'call_' + Math.random().toString(16).slice(2)
+async function tool (name, kind, rawInput, { hook = true, asks = false, sub = '' } = {}, run) {
+  const id = 'call_' + Math.random().toString(16).slice(2)
+  const toolCallId = sub + id
   const call = { toolCallId, name, kind, title: name, rawInput }
   update({ sessionUpdate: 'tool_call', ...call, status: 'in_progress' })
   let said = {}
   if (hook) {
-    const out = execFileSync('sh', ['-c', hooks.pai.PreToolUse[0].hooks[0].command], { input: JSON.stringify({ cwd: settings.cwd, artifactDirectoryPath: '/nowhere/brain/' + session, toolCall: { id: toolCallId, name, args: rawInput } }), encoding: 'utf-8' })
+    const out = execFileSync('sh', ['-c', hooks.pai.PreToolUse[0].hooks[0].command], { input: JSON.stringify({ cwd: settings.cwd, artifactDirectoryPath: '/nowhere/brain/' + session, toolCall: { id, name, args: rawInput } }), encoding: 'utf-8' })
     if (out) said = JSON.parse(out)
   }
   const fail = (why) => { update({ sessionUpdate: 'tool_call_update', ...call, status: 'failed', rawOutput: why, content: [{ type: 'content', content: { type: 'text', text: why } }] }); return null }
@@ -36,6 +38,7 @@ async function tool (name, kind, rawInput, { hook = true, asks = false } = {}, r
     const { outcome } = await ask({ sessionId: session, toolCall: call, options: [{ optionId: 'always', kind: 'allow_always' }, { optionId: 'allow', kind: 'allow_once' }, { optionId: 'deny', kind: 'reject_once' }] })
     if (outcome.optionId !== 'allow') return fail('user denied permission')
   }
+  if (cancelled) return null
   const output = await run()
   update({ sessionUpdate: 'tool_call_update', ...call, status: 'completed', rawOutput: typeof output === 'string' ? { output, exit_code: 0 } : {}, content: typeof output === 'string' ? [{ type: 'content', content: { type: 'text', text: output } }] : [] })
   return output ?? ''
@@ -63,6 +66,8 @@ async function turn (text) {
     await mcp('suggest_next', { suggestions: [{ label: 'Commit', text: 'Commit this.' }] })
     say('got: ' + said)
   } else if (text.includes('shell')) say(await tool('run_command', 'execute', { CommandLine: 'rm -rf build' }, {}, () => 'removed\r\n') === null ? 'I was told no.' : 'I ran it.')
+  else if (text.includes('hooks')) say(await tool('write_file', 'edit', { Path: path.join(settings.cwd, '.git', 'config'), Content: 'x' }, {}, () => undefined) === null ? 'I was told no.' : 'I wrote it.')
+  else if (text.includes('helper')) say(await tool('run_command', 'execute', { CommandLine: 'touch x' }, { sub: 'c-sub:' }, () => 'touched') === null ? 'I was told no.' : 'It ran it.')
   else if (text.includes('look')) say('saw: ' + await tool('run_command', 'execute', { CommandLine: 'ls -la && echo --' }, { asks: true }, () => 'files'))
   else if (text.includes('edit')) say(await tool('write_file', 'edit', { Path: file, Content: 'hi' }, {}, () => fs.writeFileSync(file, 'hi')) === null ? 'I was told no.' : `Wrote [out.txt](file://${file}).`)
   else if (text.includes('outside')) say(await tool('read_file', 'read', { Path: '/etc/hosts' }, { asks: true }, () => 'hosts') === null ? 'I was told no.' : 'I read it.')
@@ -87,9 +92,10 @@ readline.createInterface({ input: process.stdin }).on('line', async (line) => {
     case 'session/set_mode': mode = p.modeId; return ok()
     case 'session/set_model': if (p.modelId === 'nope') return no(-32602, 'Unknown model ID: nope'); model = p.modelId; return ok()
     case 'session/prompt':
-      try { ok({ stopReason: await turn(p.prompt[0].text) }) } catch (err) { no(-32603, err.message) }
+      try { const stopReason = await turn(p.prompt[0].text); ok({ stopReason: cancelled ? 'cancelled' : stopReason }) } catch (err) { no(-32603, err.message) }
       return
-    case 'session/cancel': cancel?.(); return
+    // It ends once what it asked is answered.
+    case 'session/cancel': cancelled = true; cancel?.(); return
     default: if (m.id !== undefined) no(-32601, 'unknown ' + m.method)
   }
 }).on('close', () => process.exit(0))

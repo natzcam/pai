@@ -7,6 +7,8 @@
 //   deny       it doesn't (a change, by an agent that may only read)
 //   force_ask  Antigravity asks, which reaches the person, whatever the
 //              person's own rules or a project's hooks say
+//              (logged as "protected" for an edit that asks every time,
+//              however much the person always allows)
 //   nothing    Antigravity's own rules decide (a read outside the folder
 //              asks; an edit in it goes ahead in accept-edits mode)
 //
@@ -41,20 +43,29 @@ function inside (p, dir) {
   return a !== null && b !== null && (a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep))
 }
 
+// A path as Antigravity opens it, or null for one that may lead elsewhere
+// than it reads: an address (it decodes file:), a home folder, or a way
+// up (through a link, that isn't the folder it was in).
+function plain (p, cwd) {
+  if (typeof p !== 'string' || typeof cwd !== 'string' || p === '' || /^[a-z][a-z0-9+.-]*:/i.test(p) || p.startsWith('~') || p.includes('\\0') || p.split(/[\\\\/]/).includes('..')) return null
+  return path.resolve(cwd, p)
+}
+
 // Files that change what runs later: an edit to one always asks.
 const GUARDED = ['.git', '.agents', '.agent', '.gemini', '.claude', '.codex', '.vscode']
-function guarded (p) {
+function guarded (p, cwd) {
   const at = real(p)
-  return at === null || inside(at, path.dirname(__dirname)) || at.toLowerCase().split(path.sep).some((s) => GUARDED.includes(s))
+  return at === null || inside(at, path.dirname(__dirname)) || path.relative(real(cwd), at).toLowerCase().split(path.sep).some((s) => GUARDED.includes(s))
 }
 
 // A command line's commands, each as its words (null: anything a shell
-// would expand, redirect or run on the side).
+// would expand, redirect, skip or run on the side).
 function commands (line) {
+  // More than one line: quotes and comments could hide what runs.
+  if (/[\\n\\r\\0]/.test(line)) return null
   const out = [[]]
   let word = null
-  let glob = false
-  const end = () => { if (word !== null) out[out.length - 1].push({ text: word, glob }); word = null; glob = false }
+  const end = () => { if (word !== null) out[out.length - 1].push(word); word = null }
   for (let i = 0; i < line.length; i++) {
     const c = line[i]
     if (c === "'" || c === '"') {
@@ -72,8 +83,8 @@ function commands (line) {
       else if (line[i + 1] === '&') return null
       end()
       out.push([])
-    } else if (/[$\`\\\\<>(){}\\n\\r!]/.test(c)) return null
-    else { if (/[*?[]/.test(c)) glob = true; word = (word ?? '') + c }
+    } else if (/[$\`\\\\<>(){}!*?[]/.test(c) || (word === null && /[#~=]/.test(c))) return null
+    else word = (word ?? '') + c
   }
   end()
   return out.filter((words, i) => words.length > 0 || i < out.length - 1)
@@ -81,25 +92,44 @@ function commands (line) {
 
 const READERS = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'egrep', 'fgrep', 'rg', 'find', 'pwd', 'echo', 'nl', 'cut', 'stat', 'du', 'git']
 const GIT_READS = ['status', 'log', 'diff', 'show']
-// Options with which these write or run something.
-const WRITES = { find: /^-(exec|ok|delete|fprint|fls)/, rg: /^--(pre|host)/, git: /^--(o|ext|text)/ }
+// Options with which these write, run something, follow links out of the
+// folder, or read the names of files to read.
+const GREP = /^-[^-]*R|^--d/
+const NOT = {
+  ls: /^-[^-]*L|^--de/,
+  wc: /^--f/,
+  grep: GREP,
+  egrep: GREP,
+  fgrep: GREP,
+  rg: /^-[^-]*[Lz]|^--(pre|host|fo|se)/,
+  find: /^-(exec|ok|delete|fprint|fls|follow|files0|[HLP]*[HL])/,
+  du: /^-[^-]*[DHL]|^--(de|files)/,
+  stat: /^-[^-]*L|^--de/,
+  git: /^--(o|ext|text)/
+}
+// What a command may be given besides what it runs, without mattering.
+const NOTES = ['CommandLine', 'WaitMsBeforeAsync', 'NotificationTimeoutSeconds', 'toolSummary', 'toolAction']
 
-// Whether a command line only reads, and only in \`cwd\`.
-function reads (line, cwd) {
-  const list = typeof line === 'string' ? commands(line) : null
+// Whether a command only reads, and only in \`cwd\`.
+function reads (args, cwd) {
+  // Anything else it's given (another folder, no sandbox) matters.
+  if (typeof cwd !== 'string' || Object.keys(args).some((k) => !NOTES.includes(k) && args[k])) return false
+  const list = typeof args.CommandLine === 'string' ? commands(args.CommandLine) : null
   if (list === null || list.length === 0) return false
   return list.every((words) => {
     const [cmd, ...rest] = words
-    if (cmd === undefined || cmd.glob || !READERS.includes(cmd.text)) return false
-    if (cmd.text === 'git' && !GIT_READS.includes(rest[0]?.text)) return false
-    return rest.every(({ text, glob }) => {
-      if (glob && cmd.text !== 'ls' && cmd.text !== 'echo') return false
-      if (WRITES[cmd.text]?.test(text)) return false
-      if (cmd.text === 'echo') return true
+    if (!READERS.includes(cmd)) return false
+    // git takes a folder with a HEAD for a repository, whose config, which
+    // the agent may have written, can name commands to run.
+    if (cmd === 'git' && (!GIT_READS.includes(rest[0]) || fs.existsSync(path.join(cwd, 'HEAD')))) return false
+    return rest.every((text) => {
+      if (cmd === 'echo') return true
+      if (NOT[cmd]?.test(text)) return false
       const at = text.startsWith('-') ? text.indexOf('=') : -1
       if (text.startsWith('-') && at < 0) return !text.includes('/')
       const value = text.slice(at + 1)
-      return !value.startsWith('~') && inside(path.resolve(cwd, value), cwd)
+      const file = value === '' ? cwd : plain(value, cwd)
+      return file !== null && inside(file, cwd)
     })
   })
 }
@@ -107,8 +137,8 @@ function reads (line, cwd) {
 // Whether an agent that may only read may read this file: one in its
 // folder, or Antigravity's own (its notes, its skills, what a tool takes).
 function readable (file, e) {
-  if (typeof file !== 'string' || typeof e.cwd !== 'string') return false
-  const at = path.resolve(e.cwd, file)
+  const at = plain(file, e.cwd)
+  if (at === null) return false
   const notes = typeof e.artifactDirectoryPath === 'string' ? e.artifactDirectoryPath : ''
   const own = notes ? path.dirname(path.dirname(notes)) : ''
   return inside(at, e.cwd) || (notes !== '' && [notes, path.join(own, 'mcp'), path.join(own, 'builtin')].some((d) => inside(at, d)))
@@ -122,21 +152,24 @@ function decide (call, e) {
   // What asks nobody is refused here, with why.
   if (name === 'read_file' && mode === 'read' && !readable(args.Path, e)) return { decision: 'deny', reason: 'This agent may only read in its folder, ' + e.cwd }
   if (name === 'read_file' || name === 'update_steps' || name === 'ask_question') return null
-  if (name === 'run_command' && args.IsDaemon !== true && typeof e.cwd === 'string' && reads(args.CommandLine, e.cwd)) return { decision: 'allow' }
+  if (name === 'run_command' && reads(args, e.cwd)) return { decision: 'allow' }
   if (mode === 'read') return { decision: 'deny', reason: 'This agent may only read, in its folder. For that it has read_file, and plain ' + READERS.join(', ') + ' (git: ' + GIT_READS.join(', ') + ') commands with no redirects or substitutions.' }
-  if (name === 'search_web') return null
+  // A subagent and its agent talking: what either does comes through here.
+  if (name === 'search_web' || name === 'send_message') return null
   // Looking at a task it runs already, or stopping it; not typing into it.
   if (name === 'manage_task' && !args.Input) return null
-  if ((name === 'write_file' || name === 'edit_file') && typeof args.Path === 'string' && typeof e.cwd === 'string') {
-    const at = path.resolve(e.cwd, args.Path)
+  if (name === 'write_file' || name === 'edit_file') {
+    const at = plain(args.Path, e.cwd)
     // Its own notes (a plan, a report), kept with its conversation.
-    if (typeof e.artifactDirectoryPath === 'string' && e.artifactDirectoryPath && inside(at, e.artifactDirectoryPath)) return null
-    if (mode === 'edits' && inside(at, e.cwd) && !guarded(at)) return null
+    if (at !== null && typeof e.artifactDirectoryPath === 'string' && e.artifactDirectoryPath && inside(at, e.artifactDirectoryPath)) return null
+    if (at === null || !inside(at, e.cwd) || guarded(at, e.cwd)) { note = 'protected'; return { decision: 'force_ask', reason: 'pai asks the person' } }
+    if (mode === 'edits') return null
   }
   return { decision: 'force_ask', reason: 'pai asks the person' }
 }
 
 let said
+let note
 let id = ''
 try {
   const e = JSON.parse(fs.readFileSync(0, 'utf-8'))
@@ -145,8 +178,9 @@ try {
 } catch {
   said = { decision: mode === 'read' ? 'deny' : 'force_ask', reason: 'pai could not read this call' }
 }
-if (log && id) fs.appendFileSync(log, id + ' ' + (said?.decision ?? 'none') + '\\n')
-if (said !== null) process.stdout.write(JSON.stringify(said))
+// The answer first: a log that can't be written mustn't lose a no.
+if (said !== null) fs.writeSync(1, JSON.stringify(said))
+try { if (log && id) fs.appendFileSync(log, id + ' ' + (note ?? said?.decision ?? 'none') + '\\n') } catch {}
 `
 
 // Writes the gate into `dir`, for agy's --add-dir.

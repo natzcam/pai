@@ -59,8 +59,8 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
   const tools = new Set<string>()
   const ended = new Set<string>()
   const flush = (): void => {
-    // Its links to files on the computer lead nowhere on a phone.
-    const text = streamed.replace(/\[([^\]\n]+)\]\(file:\/\/[^)\s]*\)/g, '$1').trim()
+    // Its links to files and conversations on the computer lead nowhere on a phone.
+    const text = streamed.replace(/\[([^\]\n]+)\]\((?:file|conversation):\/\/[^)\s]*\)/g, '$1').trim()
     if (text) ctx.emit({ kind: 'reply', text })
     streamed = ''
   }
@@ -69,7 +69,9 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     const id = u?.toolCallId
     if (typeof id !== 'string') return
     const over = u.status === 'completed' || u.status === 'failed'
-    if (over && u.status === 'completed' && !HARMLESS.includes(u.name) && ungated === null && gateSaid(log, id) === null) {
+    // One that failed ran too if it has an output (not just a reason).
+    const ran = u.status === 'completed' || (u.status === 'failed' && typeof u.rawOutput === 'object' && u.rawOutput !== null)
+    if (ran && !HARMLESS.includes(u.name) && ungated === null && gateSaid(log, id) === null) {
       ungated = String(u.name)
       kill.abort()
     }
@@ -88,6 +90,7 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     }
   }
 
+  const stopped = new Promise<false>((resolve) => { ctx.signal.addEventListener('abort', () => { resolve(false) }, { once: true }) })
   // Its permission requests go to the person; anything else it might ask
   // gets a no.
   const answer = async (method: string, params: any): Promise<object | null> => {
@@ -97,7 +100,9 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     const { name, input } = toolOf(call, a.cwd)
     // What the gate allows needs nobody's yes, and one that may only read
     // asks nobody: what would ask is a no.
-    const allow = gateSaid(log, String(call.toolCallId)) === 'allow' || (a.mode !== 'read' && (await ctx.ask(name, input)).allow)
+    const said = gateSaid(log, String(call.toolCallId))
+    // A stop answers what's still waiting, or the turn couldn't end.
+    const allow = said === 'allow' || (a.mode !== 'read' && await Promise.race([ctx.ask(name, input, { always: said !== 'protected' }).then((v) => v.allow), stopped]))
     // Once, never for good: pai keeps what's always allowed.
     const pick = options.find((o) => o?.kind === (allow ? 'allow_once' : 'reject_once'))
     return { outcome: pick && !ctx.signal.aborted ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } }
@@ -212,8 +217,10 @@ const WHY: Record<string, string> = {
   refusal: 'Antigravity refused to go on'
 }
 
-// What the gate answered to this call (null: it never saw it).
-function gateSaid (log: string, id: string): string | null {
+// What the gate answered to this call (null: it never saw it). A
+// subagent's call has its conversation before its id here, not there.
+function gateSaid (log: string, callId: string): string | null {
+  const id = callId.slice(callId.lastIndexOf(':') + 1)
   try {
     return readFileSync(log, 'utf-8').split('\n').find((l) => l.startsWith(`${id} `))?.slice(id.length + 1) ?? null
   } catch {
@@ -234,7 +241,14 @@ function toolOf (u: any, cwd: string): { name: string, input: Record<string, unk
   const i = typeof u?.rawInput === 'object' && u.rawInput !== null ? u.rawInput : {}
   switch (u?.name) {
     case 'run_command':
-      return { name: 'shell', input: { command: String(i.CommandLine ?? ''), cwd } }
+      return {
+        name: 'shell',
+        input: {
+          command: String(i.CommandLine ?? ''),
+          cwd: typeof i.Cwd === 'string' && i.Cwd ? i.Cwd : cwd,
+          ...(i.BypassSandbox === true || i.IsDaemon === true ? { note: [i.BypassSandbox === true && 'Runs outside Antigravity’s sandbox.', i.IsDaemon === true && 'Keeps running in the background.'].filter(Boolean).join(' ') } : {})
+        }
+      }
     case 'write_file':
       return { name: 'edit', input: { path: i.Path, content: i.Content, ...(i.Append === true ? { append: true } : {}) } }
     case 'edit_file':

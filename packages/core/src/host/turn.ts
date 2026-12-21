@@ -57,8 +57,9 @@ export interface TurnContext {
   emit: (e: TurnEvent) => void
   // Asks the person whether `tool` may run with `input`, as long as it
   // takes (a tool they always allow is allowed at once). The turn's end
-  // denies what's still waiting.
-  ask: (tool: string, input: unknown) => Promise<Verdict>
+  // denies what's still waiting. `always: false`: it asks every time, and
+  // can't be always allowed.
+  ask: (tool: string, input: unknown, opts?: { always?: boolean }) => Promise<Verdict>
   // Asks the person a question (or a plan's go-ahead) and waits for their
   // answer (null: none, as the turn ended, or it's a turn nobody follows).
   question: (ask: Ask) => Promise<string | null>

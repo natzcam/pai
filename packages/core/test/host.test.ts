@@ -388,6 +388,28 @@ describe('a host', () => {
       expect(events.some((e) => e.kind === 'approval')).toBe(false)
       expect(reply(events)).toBe('I ran it.')
 
+      // A subagent's calls go the same way.
+      expect(reply(await turn('helper'))).toBe('It ran it.')
+
+      // What's always allowed doesn't cover an edit that changes what runs
+      // later: it asks every time.
+      await h.updateAgent(id, { allowed: ['shell', 'edit'] })
+      expect((await turn('edit')).some((e) => e.kind === 'approval')).toBe(false)
+      events = await turn('hooks', true, true)
+      expect(events.find((e) => e.kind === 'approval')).toMatchObject({ tool: 'edit', once: true })
+      expect(events.find((e) => e.kind === 'decided')).toMatchObject({ allow: true, always: false })
+      expect(reply(await turn('hooks', false))).toBe('I was told no.')
+      await h.updateAgent(id, { allowed: ['shell'] })
+
+      // Stopping while it asks answers the request, so the turn ends well.
+      const asking = until(h, seq, (e) => e.kind === 'approval')
+      const ends = turn('edit')
+      await asking
+      const at = Date.now()
+      h.stop(id)
+      expect((await ends).at(-1)).toMatchObject({ ok: false, why: 'Stopped' })
+      expect(Date.now() - at).toBeLessThan(3000)
+
       // Edits are fine: they go ahead. Read only: nothing changes, and
       // nothing asks.
       await h.updateAgent(id, { mode: 'edits', model: 'gemini' })

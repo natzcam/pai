@@ -73,7 +73,8 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'reply', text: string }
   | { kind: 'tool', toolId: string, name: string, summary: string, input: string }
   | { kind: 'toolResult', toolId: string, ok: boolean, text: string }
-  | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string }
+  // `once`: it asks every time, so it can't be always allowed.
+  | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string, once?: boolean }
   | { kind: 'decided', approvalId: string, allow: boolean, always: boolean, gone?: boolean }
   // A question for the person (pai-tools.ts): pick an option, or go ahead
   // with a plan's steps; `answered` says what they said (null: nobody
@@ -145,7 +146,7 @@ function countLines (patch: string): { added: number | null, removed: number | n
   return { added, removed }
 }
 
-interface Pending { agent: string, tool: string, resolve: (v: Verdict) => void }
+interface Pending { agent: string, tool: string, once: boolean, resolve: (v: Verdict) => void }
 interface Question { agent: string, resolve: (text: string | null) => void }
 // What the list shows of an agent's chat: its latest message.
 export interface Last { at: number, text: string }
@@ -503,7 +504,7 @@ export class Host {
     const p = this.#pending.get(approvalId)
     if (!p) throw PaiRpcError.invalidParams('That request was already answered, or its turn ended', 'approvalId')
     this.#pending.delete(approvalId)
-    const always = allow && opts.always === true
+    const always = allow && opts.always === true && !p.once
     if (always) {
       const a = this.#agents.get(p.agent)
       if (a && !a.allowed.includes(p.tool)) {
@@ -704,7 +705,7 @@ export class Host {
       signal: run.abort.signal,
       pids: { add: (pid) => this.#pids.add(pid), delete: (pid) => this.#pids.delete(pid) },
       emit: (e) => { this.#emit({ agent: a.id, ...e }) },
-      ask: async (tool, input) => await this.#ask(a.id, tool, input),
+      ask: async (tool, input, opts) => await this.#ask(a.id, tool, input, undefined, opts?.always === false),
       // A group's or a workflow's turn, which nobody follows live, asks
       // nobody: its questions go unanswered.
       question: run.quiet ? async () => null : async (ask) => await this.#question(a.id, ask),
@@ -745,20 +746,20 @@ export class Host {
 
   // Asks the person whether `tool` may run, and waits. `gone` registers
   // what to do if the asker goes away first.
-  async #ask (agent: string, tool: string, input: unknown, gone?: (cancel: () => void) => void): Promise<Verdict> {
+  async #ask (agent: string, tool: string, input: unknown, gone?: (cancel: () => void) => void, once = false): Promise<Verdict> {
     const a = this.#agents.get(agent)
     if (!a || this.#closed) return { allow: false, message: 'Not a turn this host is running' }
-    if (a.allowed.includes(tool)) return { allow: true }
+    if (!once && a.allowed.includes(tool)) return { allow: true }
     return await new Promise<Verdict>((resolve) => {
       const approvalId = randomBytes(8).toString('hex')
-      this.#pending.set(approvalId, { agent, tool, resolve })
+      this.#pending.set(approvalId, { agent, tool, once, resolve })
       // Withdrawn: the phone stops asking.
       gone?.(() => {
         if (!this.#pending.delete(approvalId)) return
         resolve({ allow: false, message: 'The request went away' })
         this.#emit({ agent, kind: 'decided', approvalId, allow: false, always: false, gone: true })
       })
-      this.#emit({ agent, kind: 'approval', approvalId, tool, summary: summarize(tool, input), input: clip(JSON.stringify(input ?? {}, null, 2)) })
+      this.#emit({ agent, kind: 'approval', approvalId, tool, summary: summarize(tool, input), input: clip(JSON.stringify(input ?? {}, null, 2)), ...(once ? { once } : {}) })
     })
   }
 

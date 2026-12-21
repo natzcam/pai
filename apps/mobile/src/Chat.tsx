@@ -294,11 +294,12 @@ function Step ({ tool, first, open, onToggle }: { tool: Tool, first: boolean, op
 // command is read from the input instead, as it would run. An input too
 // long to come whole isn't JSON any more: what came of it is shown, and
 // `cut` says so.
-function wanted (a: Approval): { command: boolean, text: string, cut: boolean } {
+// `note` is what else matters about it.
+function wanted (a: Approval): { command: boolean, text: string, cut: boolean, note?: string } {
   const named = /^(bash|shell)$/i.test(a.tool)
   try {
-    const input = JSON.parse(a.input) as { command?: unknown } | null
-    if (typeof input?.command === 'string') return { command: true, text: input.command, cut: false }
+    const input = JSON.parse(a.input) as { command?: unknown, note?: unknown } | null
+    if (typeof input?.command === 'string') return { command: true, text: input.command, cut: false, ...(typeof input.note === 'string' ? { note: input.note } : {}) }
     return { command: named, text: a.summary, cut: false }
   } catch {
     return { command: named, text: named ? a.input : a.summary, cut: true }
@@ -341,6 +342,7 @@ function Ask ({ approval, more, canAlways, canSayWhy, onAnswer, onStop }: { appr
       <ScrollView style={[styles.command, { backgroundColor: t.bg, borderColor: t.line }]} contentContainerStyle={{ padding: space.md }}>
         {want.command && !want.cut ? <Command>{want.text}</Command> : <Body mono>{want.text}</Body>}
       </ScrollView>
+      {want.note !== undefined && <Note color={t.warn}>{want.note}</Note>}
       {want.cut && <Note color={t.warn}>Only the start of this fits here. The rest isn’t shown.</Note>}
       {open && <ScrollView style={{ maxHeight: 160 }}><Body mono muted>{approval.input}</Body></ScrollView>}
       <View style={styles.askButtons}>
@@ -350,7 +352,7 @@ function Ask ({ approval, more, canAlways, canSayWhy, onAnswer, onStop }: { appr
       <View style={styles.askFoot}>
         <Button kind='link' small label={open ? 'Hide details' : 'Show details'} onPress={() => { setOpen(!open) }} />
         {canSayWhy && <Button kind='link' small label='Do something else…' disabled={answering !== null} onPress={() => { setInstead('') }} />}
-        {canAlways && <Button kind='link' small label={`Always allow ${approval.tool} for this agent`} busy={answering === 'always'} disabled={answering !== null} onPress={() => { answer('always') }} />}
+        {canAlways && approval.once !== true && <Button kind='link' small label={`Always allow ${approval.tool} for this agent`} busy={answering === 'always'} disabled={answering !== null} onPress={() => { answer('always') }} />}
       </View>
     </View>
   )
