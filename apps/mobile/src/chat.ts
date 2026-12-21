@@ -8,14 +8,25 @@ export type ChatItem =
   | { key: string, kind: 'reply', text: string, live: boolean }
   | { key: string, kind: 'tool', name: string, summary: string, input: string, result: { ok: boolean, text: string } | null }
   | { key: string, kind: 'approval', id: string, tool: string, summary: string, input: string, state: 'waiting' | 'allowed' | 'denied' | 'expired' }
+  // A question the agent asks (pick an option, or say something else), or
+  // its plan, for the person's go-ahead.
+  | { key: string, kind: 'question', id: string, form: 'question' | 'plan', text: string, options: Option[], other: boolean, steps: string[], state: 'waiting' | 'answered' | 'expired', answer: string | null }
+  // Next steps the agent offers: buttons that fill the message box.
+  | { key: string, kind: 'suggest', items: Suggestion[] }
   | { key: string, kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { key: string, kind: 'note', text: string }
+
+export interface Option { label: string, detail: string | null }
+export interface Suggestion { label: string, text: string }
 
 // What a chat can do, whichever kind of agent it's with.
 export interface ChatActions {
   send (text: string): Promise<void>
   stop (): Promise<void>
-  approve (id: string, allow: boolean, always?: boolean): Promise<void>
+  // `message`: with a no, what to do instead.
+  approve (id: string, allow: boolean, always?: boolean, message?: string): Promise<void>
+  // An answer to a question (null: this kind of agent asks none).
+  answer: ((id: string, text: string) => Promise<void>) | null
   newChat (): Promise<void>
 }
 
@@ -30,6 +41,10 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string }
   // `gone`: the request was withdrawn, not answered.
   | { kind: 'decided', approvalId: string, allow: boolean, always: boolean, gone?: boolean }
+  | { kind: 'question', questionId: string, form: 'question' | 'plan', text: string, options: Option[], other: boolean, steps: string[] }
+  // `text` null: nobody answered (its turn ended).
+  | { kind: 'answered', questionId: string, text: string | null }
+  | { kind: 'suggest', items: Suggestion[] }
   | { kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { kind: 'cleared' }
 )
@@ -71,11 +86,19 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
         if (cur?.kind === 'approval') items[at] = { ...cur, state: e.gone === true ? 'expired' : e.allow ? 'allowed' : 'denied' }
         break
       }
+      case 'question': items.push({ key: `question-${e.questionId}`, kind: 'question', id: e.questionId, form: e.form, text: e.text, options: e.options, other: e.other, steps: e.steps, state: 'waiting', answer: null }); break
+      case 'answered': {
+        const at = items.findIndex((i) => i.key === `question-${e.questionId}`)
+        const cur = items[at]
+        if (cur?.kind === 'question') items[at] = { ...cur, state: e.text === null ? 'expired' : 'answered', answer: e.text }
+        break
+      }
+      case 'suggest': items.push({ key, kind: 'suggest', items: e.items }); break
       case 'done': {
-        // A request nobody answered went with the turn.
+        // A request or question nobody answered went with the turn.
         for (let i = 0; i < items.length; i++) {
           const cur = items[i]
-          if (cur?.kind === 'approval' && cur.state === 'waiting') items[i] = { ...cur, state: 'expired' }
+          if ((cur?.kind === 'approval' || cur?.kind === 'question') && cur.state === 'waiting') items[i] = { ...cur, state: 'expired' }
         }
         const at = live()
         const cur = items[at]

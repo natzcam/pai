@@ -11,6 +11,7 @@
 
 import { spawnGroup } from '../util/spawn.js'
 import { clip, jsonLines, startError, summarize } from './turn.js'
+import { PAI_GUIDE, PAI_TOOLS, isPaiTool } from './pai-tools.js'
 import type { AgentMode, TurnContext, TurnResult } from './turn.js'
 
 const MODES: Record<AgentMode, { approvalPolicy: 'untrusted' | 'never', sandbox: 'read-only' | 'workspace-write' }> = {
@@ -70,9 +71,28 @@ export async function codexTurn (ctx: TurnContext): Promise<TurnResult> {
     if (result) ctx.emit({ kind: 'toolResult', toolId: item.id, ...result })
   }
 
-  // The server's requests: approvals go to the person; anything else it
-  // might ask (input for a tool, an MCP form) gets a no.
+  // The server's requests: approvals and its questions go to the person,
+  // pai's tools to the host; anything else it might ask (an MCP form)
+  // gets a no.
   const answer = async (method: string, params: any): Promise<object | null> => {
+    if (method === 'item/tool/call' && ctx.paiTool && typeof params?.tool === 'string' && isPaiTool(params.tool)) {
+      const r = await ctx.paiTool(params.tool, params.arguments)
+      return { contentItems: [{ type: 'inputText', text: r.text }], success: r.ok }
+    }
+    if (method === 'item/tool/requestUserInput') {
+      const answers: Record<string, { answers: string[] }> = {}
+      for (const q of Array.isArray(params?.questions) ? params.questions : []) {
+        if (typeof q?.id !== 'string') continue
+        // A secret (a key, a password) isn't asked for on the phone, where
+        // the answer would be kept in the chat.
+        if (q.isSecret === true) { answers[q.id] = { answers: [] }; continue }
+        const options = (Array.isArray(q.options) ? q.options : []).flatMap((o: any) => typeof o?.label === 'string' && o.label ? [{ label: clip(o.label, 80), detail: typeof o.description === 'string' && o.description ? clip(o.description, 200) : null }] : [])
+        const text = clip([q.header, q.question].filter((x) => typeof x === 'string' && x).join(': '), 1000)
+        const said = await ctx.question({ form: 'question', text: text || 'Codex is asking', options, other: q.isOther === true || options.length === 0 })
+        answers[q.id] = { answers: said === null ? [] : [said] }
+      }
+      return { answers }
+    }
     if (method === 'item/commandExecution/requestApproval') {
       const v = await ctx.ask(CODEX_TOOLS.shell, { command: params?.command ?? items.get(params?.itemId)?.command ?? '', cwd: params?.cwd ?? a.cwd, ...(params?.reason ? { reason: params.reason } : {}) })
       return { decision: v.allow ? 'accept' : 'decline' }
@@ -142,7 +162,8 @@ export async function codexTurn (ctx: TurnContext): Promise<TurnResult> {
   }
   ctx.signal.addEventListener('abort', stop, { once: true })
   try {
-    await request('initialize', { clientInfo: { name: 'pai', title: 'pai host', version: '1' }, capabilities: null })
+    // pai's own tools (dynamic tools) and its questions are experimental.
+    await request('initialize', { clientInfo: { name: 'pai', title: 'pai host', version: '1' }, capabilities: { experimentalApi: true } })
     write({ method: 'initialized' })
     const settings = { cwd: a.cwd, approvalPolicy: mode.approvalPolicy, sandbox: mode.sandbox, ...(a.model ? { model: a.model } : {}) }
     if (a.session) {
@@ -158,7 +179,10 @@ export async function codexTurn (ctx: TurnContext): Promise<TurnResult> {
         throw new Error(`Codex no longer has this chat (${why}): the next message starts a new one`)
       }
     } else {
-      threadId = (await request('thread/start', { ...settings, serviceName: 'pai', ...(a.instructions ? { developerInstructions: a.instructions } : {}) }))?.thread?.id ?? null
+      // pai's tools are the thread's from its start.
+      const told = [a.instructions, ctx.paiTool ? PAI_GUIDE : null].filter(Boolean).join('\n\n')
+      const tools = ctx.paiTool ? { dynamicTools: PAI_TOOLS.map((t) => ({ type: 'function', name: t.name, description: t.description, inputSchema: t.inputSchema })) } : {}
+      threadId = (await request('thread/start', { ...settings, serviceName: 'pai', ...(told ? { developerInstructions: told } : {}), ...tools }))?.thread?.id ?? null
       if (!threadId) throw new Error('Codex started no thread')
     }
     if (ctx.signal.aborted) throw new Error('Stopped')
@@ -202,6 +226,8 @@ function toolOf (item: any): { name: string, summary: string, input: string } | 
     case 'mcpToolCall':
       return { name: `${item.server ?? 'mcp'}.${item.tool ?? 'tool'}`, summary: summarize(item.tool, item.arguments), input: clip(JSON.stringify(item.arguments ?? {}, null, 2)) }
     case 'dynamicToolCall':
+      // pai's own show as what they do (a question, buttons), not as steps.
+      if (isPaiTool(String(item.tool))) return null
       return { name: String(item.tool ?? 'tool'), summary: summarize(item.tool, item.arguments), input: clip(JSON.stringify(item.arguments ?? {}, null, 2)) }
     case 'webSearch':
       return { name: 'web search', summary: clip(String(item.query ?? ''), 200), input: clip(String(item.query ?? '')) }
@@ -218,6 +244,7 @@ function resultOf (item: any): { ok: boolean, text: string } | null {
     case 'mcpToolCall':
       return { ok: item.status === 'completed', text: clip(JSON.stringify(item.result ?? item.error ?? '')) }
     case 'dynamicToolCall':
+      if (isPaiTool(String(item.tool))) return null
       return { ok: item.success !== false, text: clip(JSON.stringify(item.contentItems ?? '')) }
     case 'webSearch':
       return { ok: true, text: '' }

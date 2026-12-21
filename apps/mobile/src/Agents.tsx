@@ -4,7 +4,7 @@
 // remove it. A notification's tap opens its agent's chat here.
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as hosts from './hosts'
 import type { AgentMode, Folders, Harness, Host, HostAgent, LocalServer } from './hosts'
 import { clearAgent, ensureNotificationPermission, giveToken, onOpen, opening } from './notifications'
@@ -15,7 +15,8 @@ import { EditGroup, GroupChat } from './Group'
 import { EditFlow, FlowView, RunView } from './Flow'
 import { useWork } from './work'
 import type { Member, Work } from './work'
-import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, radius, space, type, useTheme } from './ui'
+import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IOS, Icon, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, ago, radius, space, type, useTheme } from './ui'
+import type { IconName } from './ui'
 
 type Screen =
   | { at: 'list' }
@@ -104,12 +105,34 @@ function WorkScreens ({ screen, open, back, status, statusDot }: { screen: Scree
   return <AgentList open={open} status={status} statusDot={statusDot} work={work} />
 }
 
+// What the inbox lists: an agent on a computer or in the cloud, a group,
+// or a workflow, and where it stands.
+interface Entry {
+  key: string
+  name: string
+  // What it is, and where: "Claude · natz", "Cloud", "Group".
+  tag: string
+  // Its latest message, or what it is.
+  detail: string
+  state: 'needs' | 'working' | 'idle'
+  at: number
+  icon: IconName
+  source: string
+  open: () => void
+}
+
+const HARNESS_LABEL: Record<Harness, string> = { claude: 'Claude', codex: 'Codex', local: 'Local' }
+
+// Every agent in one list, whichever computer or cloud it's on, sorted by
+// what needs you: then what's working, then the rest, latest first.
 function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => void, status: string, statusDot: ReactNode, work: Work | null }): ReactNode {
   const t = useTheme()
   const [found, setFound] = useState<Array<{ host: Host, agents: HostAgent[] | null, error: string | null }> | null>(null)
   const [inCloud, setInCloud] = useState<CloudAgent[]>([])
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // 'all', a computer's device key, 'cloud' or 'groups'.
+  const [filter, setFilter] = useState('all')
 
   const load = useCallback(async () => {
     setInCloud(await cloud.cloudAgents().catch(() => []))
@@ -135,11 +158,58 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
     return () => { clearInterval(every) }
   }, [load])
 
+  const hostName = (h: Host): string => h.info.name || h.name || 'computer'
+  const entries: Entry[] = [
+    ...(found ?? []).flatMap(({ host, agents }) => (agents ?? []).map((a): Entry => ({
+      key: `${host.device}-${a.id}`,
+      name: a.name,
+      tag: `${HARNESS_LABEL[a.harness]} · ${hostName(host)}`,
+      detail: a.last?.text ?? (a.harness === 'local' ? a.model ?? 'Local model' : short(a.cwd)),
+      state: a.waiting > 0 ? 'needs' : a.busy ? 'working' : 'idle',
+      at: a.last?.at ?? 0,
+      icon: a.harness === 'local' ? 'hardware-chip-outline' : a.harness === 'codex' ? 'terminal-outline' : 'sparkles-outline',
+      source: host.device,
+      open: () => { open({ at: 'host-chat', host, agent: a }) }
+    }))),
+    ...inCloud.map((a): Entry => ({ key: `cloud-${a.id}`, name: a.name, tag: 'Cloud', detail: `${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`, state: 'idle', at: 0, icon: 'cloud-outline', source: 'cloud', open: () => { open({ at: 'cloud-chat', agent: a }) } })),
+    ...(work?.groups ?? []).map((g): Entry => ({ key: `group-${g.id}`, name: g.name, tag: 'Group', detail: g.members.map((m) => m.name).join(', '), state: work?.jobs.some((j) => j.group?.id === g.id) === true ? 'working' : 'idle', at: 0, icon: 'chatbubbles-outline', source: 'groups', open: () => { open({ at: 'group', id: g.id }) } })),
+    ...(work?.flows ?? []).map((f): Entry => {
+      const runs = work?.runs.filter((r) => r.flow === f.id) ?? []
+      return { key: `flow-${f.id}`, name: f.name, tag: 'Workflow', detail: `${f.steps.length} step${f.steps.length === 1 ? '' : 's'}`, state: runs.some((r) => r.state === 'waiting') ? 'needs' : runs.some((r) => r.state === 'running') ? 'working' : 'idle', at: 0, icon: 'git-network-outline', source: 'groups', open: () => { open({ at: 'flow', id: f.id }) } }
+    })
+  ]
+  const filters = [
+    { key: 'all', label: 'All' },
+    ...(found ?? []).map(({ host }) => ({ key: host.device, label: hostName(host) })),
+    ...(inCloud.length > 0 ? [{ key: 'cloud', label: 'Cloud' }] : []),
+    ...((work?.groups.length ?? 0) + (work?.flows.length ?? 0) > 0 ? [{ key: 'groups', label: 'Groups' }] : [])
+  ]
+  // A filter whose agents are all gone shows everything again.
+  const active = filters.some((f) => f.key === filter) ? filter : 'all'
+  const shown = entries.filter((e) => active === 'all' || e.source === active).sort((x, y) => y.at - x.at || x.name.localeCompare(y.name))
+  const needs = shown.filter((e) => e.state === 'needs')
+  const working = shown.filter((e) => e.state === 'working')
+  const rest = shown.filter((e) => e.state === 'idle')
+  const make = (): void => {
+    Alert.alert('New', undefined, [
+      { text: 'Agent', onPress: () => { open({ at: 'new' }) } },
+      { text: 'Group', onPress: () => { open({ at: 'edit-group', id: null }) } },
+      { text: 'Workflow', onPress: () => { open({ at: 'edit-flow', id: null }) } },
+      ...(IOS ? [{ text: 'Cancel', style: 'cancel' as const }] : [])
+    ], { cancelable: true })
+  }
+
   return (
     <View style={{ flex: 1 }}>
-    <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='settings-outline' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} /><IconButton icon='add' label='New agent' fill={t.accent} onPress={() => { open({ at: 'new' }) }} /></>} />
+    <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='settings-outline' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} /><IconButton icon='add' label='New agent, group or workflow' fill={t.accent} onPress={make} /></>} />
+    {filters.length > 2 && (
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.filters}>
+        {filters.map((f) => <Choice key={f.key} label={f.label} selected={active === f.key} onPress={() => { setFilter(f.key) }} />)}
+      </ScrollView>
+    )}
     <ScrollView contentContainerStyle={styles.page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
       {error !== null && <Note color={t.danger}>{error}</Note>}
+      {found?.map(({ host, error: failed }) => failed !== null && <Note key={host.device} color={t.danger}>{hostName(host)}: {failed}</Note>)}
 
       {found === null && <Small>Looking for your computers…</Small>}
       {found !== null && found.length === 0 && (
@@ -151,66 +221,38 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
           </Card>
         </Section>
       )}
-      {found?.map(({ host, agents, error: failed }) => (
-        <Section key={host.device} title={host.info.name || host.name || 'computer'} count={agents?.length}>
-          {failed !== null && <Note color={t.danger}>{failed}</Note>}
-          {agents?.length === 0 && <Empty>No agents here yet.</Empty>}
-          <List>
-            {agents?.map((a) => (
-              <AgentRow key={a.id} name={a.name} icon={a.harness === 'local' ? 'hardware-chip-outline' : a.harness === 'codex' ? 'terminal-outline' : 'sparkles-outline'} detail={a.harness === 'local' ? `Local model · ${a.model ?? ''}` : `${a.harness === 'codex' ? 'Codex' : 'Claude Code'}${a.model ? ` · ${a.model}` : ''} · ${short(a.cwd)}`} busy={a.busy} waiting={a.waiting} onPress={() => { open({ at: 'host-chat', host, agent: a }) }} />
-            ))}
-          </List>
-        </Section>
-      ))}
+      {found !== null && entries.length === 0 && <Empty>No agents yet. Tap + to make one on a computer or in the cloud, or a group or workflow of them.</Empty>}
 
-      <Section title='In the cloud' count={inCloud.length}>
-        {inCloud.length === 0 && <Empty>Agents that run in Anthropic’s cloud on your API key, with no computer on.</Empty>}
-        <List>
-          {inCloud.map((a) => (
-            <AgentRow key={a.id} name={a.name} icon='cloud-outline' detail={`Cloud agent · ${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`} busy={false} waiting={0} onPress={() => { open({ at: 'cloud-chat', agent: a }) }} />
-          ))}
-        </List>
-      </Section>
-
-      <Section title='Groups' count={work?.groups.length} action={{ label: 'New', a11y: 'New group', onPress: () => { open({ at: 'edit-group', id: null }) } }}>
-        {work !== null && work.groups.length === 0 && <Empty>A chat with several agents: @mention one to ask it, and they hand work to each other.</Empty>}
-        <List>
-          {work?.groups.map((g) => {
-            const busy = work.jobs.some((j) => j.group?.id === g.id)
-            return <ListRow key={g.id} title={g.name} detail={g.members.map((m) => m.name).join(', ')} icon='chatbubbles-outline' chevron right={busy ? <Chip label='Working' tone='accent' /> : undefined} onPress={() => { open({ at: 'group', id: g.id }) }} />
-          })}
-        </List>
-      </Section>
-
-      <Section title='Workflows' count={work?.flows.length} action={{ label: 'New', a11y: 'New workflow', onPress: () => { open({ at: 'edit-flow', id: null }) } }}>
-        {work !== null && work.flows.length === 0 && <Empty>Agents in a chain: one drafts, another reviews until it approves, then it asks you.</Empty>}
-        <List>
-          {work?.flows.map((f) => {
-            const runs = work.runs.filter((r) => r.flow === f.id)
-            const needs = runs.some((r) => r.state === 'waiting')
-            const running = runs.some((r) => r.state === 'running')
-            return <ListRow key={f.id} title={f.name} detail={`${f.steps.length} step${f.steps.length === 1 ? '' : 's'}${runs.length > 0 ? ` · ${runs.length} run${runs.length === 1 ? '' : 's'}` : ''}`} icon='git-network-outline' chevron right={needs ? <Chip label='Needs you' tone='warn' /> : running ? <Chip label='Running' tone='accent' /> : undefined} onPress={() => { open({ at: 'flow', id: f.id }) }} />
-          })}
-        </List>
-      </Section>
+      {needs.length > 0 && <Section title='Needs you' count={needs.length}><List>{needs.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
+      {working.length > 0 && <Section title='Working' count={working.length}><List>{working.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
+      {rest.length > 0 && <Section title={needs.length + working.length > 0 ? 'Recent' : 'Agents'}><List>{rest.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
     </ScrollView>
     </View>
   )
 }
 
-// An agent: what runs it as its icon (a local model's plain), and a pill
-// when it needs you or is working.
-function AgentRow ({ name, icon, detail, busy, waiting, onPress }: { name: string, icon: 'sparkles-outline' | 'terminal-outline' | 'hardware-chip-outline' | 'cloud-outline', detail: string, busy: boolean, waiting: number, onPress: () => void }): ReactNode {
+// One row of the inbox: what it is, its latest message, and when, or a
+// dot for what needs you or is working.
+function EntryRow ({ entry: e }: { entry: Entry }): ReactNode {
+  const t = useTheme()
+  const dot = e.state === 'needs' ? t.warn : e.state === 'working' ? t.accent : null
+  const label = `${e.name}, ${e.tag}${e.state === 'needs' ? ', needs you' : e.state === 'working' ? ', working' : ''}. ${e.detail}`
   return (
-    <ListRow
-      title={name}
-      detail={detail}
-      icon={icon}
-      iconTone={icon === 'hardware-chip-outline' ? 'plain' : 'accent'}
-      onPress={onPress}
-      label={`${name}${waiting > 0 ? `, ${waiting} waiting for you` : busy ? ', working' : ''}`}
-      right={waiting > 0 ? <Chip label={waiting === 1 ? 'Needs you' : `${waiting} for you`} tone='warn' /> : busy ? <Chip label='Working' tone='accent' /> : undefined}
-    />
+    <Pressable onPress={e.open} accessibilityRole='button' accessibilityLabel={label} style={({ pressed }) => [styles.entry, pressed && { backgroundColor: t.pressed }]}>
+      <View style={styles.entryIcon}>
+        <Icon name={e.icon} size={22} color={t.accent} />
+        {dot !== null && <View style={[styles.dot, { backgroundColor: dot, borderColor: t.card }]} />}
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <View style={styles.entryHead}>
+          <Text style={[type.headline, { color: t.text, flexShrink: 1 }]} numberOfLines={1}>{e.name}</Text>
+          <Text style={[type.caption, { color: t.muted, flexShrink: 0 }]}>{e.tag}</Text>
+          <View style={{ flex: 1 }} />
+          {e.state === 'needs' ? <Chip label='Needs you' tone='warn' /> : e.state === 'working' ? <Chip label='Working' tone='accent' /> : e.at > 0 ? <Text style={[type.caption, { color: t.muted }]}>{ago(e.at)}</Text> : null}
+        </View>
+        <Text style={[type.caption, { color: t.muted }]} numberOfLines={2}>{e.detail}</Text>
+      </View>
+    </Pressable>
   )
 }
 
@@ -231,7 +273,14 @@ function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBa
   // The first message is when notifications start to matter.
   const actions = { ...chat.actions, send: async (text: string) => { await chat.actions.send(text); void ensureNotificationPermission() } }
   const local = agent.harness === 'local'
-  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} onRemove={remove} {...(uses !== undefined ? { uses } : {})} {...(local ? {} : { diff, canAlways: true })} />
+  // How to go on with it on the computer: its conversation, after a turn.
+  // (A no with what to do instead reaches Claude Code; Codex takes a plain no.)
+  const [resume, setResume] = useState(agent.resume)
+  useEffect(() => {
+    if (chat.busy || local) return
+    hosts.agents(host.device).then((list) => { setResume(list.find((a) => a.id === agent.id)?.resume ?? null) }, () => {})
+  }, [chat.busy, host.device, agent.id, local])
+  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} onRemove={remove} {...(uses !== undefined ? { uses } : {})} {...(local ? {} : { diff, canAlways: true, resume })} canSayWhy={agent.harness === 'claude'} />
 }
 
 function CloudChat ({ agent, onBack }: { agent: CloudAgent, onBack: () => void }): ReactNode {
@@ -500,5 +549,10 @@ function short (path: string): string {
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, gap: space.xs },
-  command: { borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, alignSelf: 'flex-start' }
+  command: { borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, alignSelf: 'flex-start' },
+  filters: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
+  entry: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 64 },
+  entryIcon: { width: 24, paddingTop: 1 },
+  entryHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 },
+  dot: { position: 'absolute', right: -3, top: -2, width: 10, height: 10, borderRadius: 5, borderWidth: 2 }
 })

@@ -35,8 +35,15 @@ export interface HostAgent {
   instructions: string | null
   mode: AgentMode
   allowed: string[]
+  // Its conversation on the computer (null: none yet).
+  session: string | null
   busy: boolean
+  // What waits for you: permission requests and questions.
   waiting: number
+  // Its chat's latest message.
+  last: { at: number, text: string } | null
+  // The command that goes on with its conversation on the computer.
+  resume: string | null
 }
 
 export interface Diff { git: boolean, files: Array<{ path: string, status: string, patch: string }>, truncated: boolean }
@@ -52,7 +59,7 @@ export async function call<T> (device: string, method: string, params: object = 
 export const agents = async (device: string): Promise<HostAgent[]> => (await call<{ agents: HostAgent[] }>(device, 'Agents')).agents
 export const folders = async (device: string, path?: string): Promise<Folders> => await call(device, 'Folders', path === undefined ? {} : { path })
 export const createAgent = async (device: string, a: { name: string, harness: Harness, cwd?: string, url?: string, model?: string, instructions?: string, mode: AgentMode }): Promise<HostAgent> => await call(device, 'CreateAgent', a)
-export const updateAgent = async (device: string, id: string, change: Partial<Omit<HostAgent, 'id' | 'busy' | 'waiting'>>): Promise<HostAgent> => await call(device, 'UpdateAgent', { id, ...change })
+export const updateAgent = async (device: string, id: string, change: Partial<Omit<HostAgent, 'id' | 'busy' | 'waiting' | 'last' | 'resume' | 'session'>>): Promise<HostAgent> => await call(device, 'UpdateAgent', { id, ...change })
 export const deleteAgent = async (device: string, id: string): Promise<void> => { await call(device, 'DeleteAgent', { id }) }
 export const diff = async (device: string, agent: string): Promise<Diff> => await call(device, 'Diff', { agent })
 
@@ -116,7 +123,8 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
   const actions: ChatActions = {
     send: useCallback(async (text: string) => { await call(device, 'Send', { agent, text }) }, [device, agent]),
     stop: useCallback(async () => { await call(device, 'Stop', { agent }) }, [device, agent]),
-    approve: useCallback(async (id: string, allow: boolean, always?: boolean) => { await call(device, 'Approve', { approvalId: id, allow, always: always === true }) }, [device]),
+    approve: useCallback(async (id: string, allow: boolean, always?: boolean, message?: string) => { await call(device, 'Approve', { approvalId: id, allow, always: always === true, ...(message ? { message } : {}) }) }, [device]),
+    answer: useCallback(async (id: string, text: string) => { await call(device, 'Answer', { questionId: id, text }) }, [device]),
     newChat: useCallback(async () => { await call(device, 'NewChat', { agent }) }, [device, agent])
   }
   return { items, busy, error, actions }

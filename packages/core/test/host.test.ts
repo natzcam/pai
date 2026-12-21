@@ -252,7 +252,8 @@ describe('a host', () => {
       h.send(a.id, 'hi')
       let events = await until(h, 0, (e) => e.kind === 'done')
       expect(events.map((e) => e.kind)).toEqual(['user', 'delta', 'delta', 'reply', 'done'])
-      expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: 'said: Be brief. / hi' })
+      // pai's guide to its tools comes after the agent's instructions.
+      expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: expect.stringMatching(/^said: Be brief\.\n\nThe person follows .* \/ hi$/s) })
       expect(events.at(-1)).toMatchObject({ ok: true, cost: null })
       const thread = h.agents()[0]!.session
       expect(thread).toMatch(/^t-/)
@@ -326,6 +327,71 @@ describe('a host', () => {
       expect(h.agents()[0]!.session).toMatch(/^t-/)
     } finally {
       await h.close()
+    }
+  }, 60_000)
+
+  it('asks the person through pai\'s tools, for Claude Code and Codex alike, and offers next steps', async () => {
+    const { host: h, root, storage } = await host()
+    const view = async (id: string): Promise<any> => ((await h.serve('pai/host/Agents', {})) as { agents: any[] }).agents.find((x) => x.id === id)
+    try {
+      for (const harness of ['claude', 'codex'] as const) {
+        const a = await h.createAgent({ name: harness, harness, cwd: root })
+        let seq = (await h.events(0, 0)).seq
+        h.send(a.id, 'choose')
+        // A question with options waits for the person, and counts as waiting.
+        let events = await until(h, seq, (e) => e.kind === 'question')
+        const q = events.find((e) => e.kind === 'question')!
+        expect(q).toMatchObject({ form: 'question', text: 'Which one?', options: [{ label: 'A', detail: null }, { label: 'B' }], other: true, steps: [] })
+        expect(await view(a.id)).toMatchObject({ waiting: 1, last: { text: 'Which one?' } })
+        // pai's own tools aren't steps in the chat.
+        expect(events.some((e) => e.kind === 'tool')).toBe(false)
+        await expect(h.serve('pai/host/Answer', { questionId: 'nope', text: 'B' })).rejects.toThrow(/already answered/)
+        await h.serve('pai/host/Answer', { questionId: q.kind === 'question' ? q.questionId : '', text: 'B' })
+        if (harness === 'codex') {
+          // Codex's own question comes the same way.
+          events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'question')
+          const own = events.filter((e) => e.kind === 'question').at(-1)!
+          expect(own).toMatchObject({ text: 'Color: Pick one', options: [{ label: 'Red', detail: 'warm' }], other: true })
+          h.answer(own.kind === 'question' ? own.questionId : '', 'Teal')
+        }
+        events = await until(h, seq, (e) => e.kind === 'done')
+        expect(events.filter((e) => e.kind === 'answered').map((e) => e.kind === 'answered' && e.text)).toEqual(harness === 'codex' ? ['B', 'Teal'] : ['B'])
+        expect(events.find((e) => e.kind === 'suggest')).toMatchObject({ items: [harness === 'codex' ? { label: 'Commit', text: 'Commit this.' } : { label: 'Run the tests', text: 'Run the tests, please.' }] })
+        // A secret Codex asks for isn't asked on the phone.
+        expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: `got: The person answered: B${harness === 'codex' ? ' / Teal / key: 0' : ''}` })
+        const v = await view(a.id)
+        expect(v).toMatchObject({ waiting: 0, last: { text: expect.stringMatching(/^got: /) } })
+        expect(v.resume).toBe(harness === 'claude' ? `cd ${root} && claude --resume ${v.session}` : `cd ${root} && codex resume ${v.session}`)
+
+        // A question still open when the turn stops goes unanswered.
+        seq = events.at(-1)!.seq
+        h.send(a.id, 'choose')
+        events = await until(h, seq, (e) => e.kind === 'question')
+        h.stop(a.id)
+        events = await until(h, seq, (e) => e.kind === 'done')
+        expect(events.find((e) => e.kind === 'answered')).toMatchObject({ text: null })
+        expect(await view(a.id)).toMatchObject({ waiting: 0 })
+
+        if (harness === 'codex') {
+          // A group's or a workflow's turn asks nobody: no question waits.
+          seq = (await h.events(0, 0)).seq
+          h.send(a.id, 'wonder', { quiet: true })
+          events = await until(h, seq, (e) => e.kind === 'done')
+          expect(events.some((e) => e.kind === 'question')).toBe(false)
+          expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: 'heard: 0' })
+        }
+      }
+    } finally {
+      await h.close()
+    }
+    // The latest message outlives a restart.
+    const again = new Host({ storage, home: root, name: 'desk' })
+    await again.open()
+    try {
+      const listed = ((await again.serve('pai/host/Agents', {})) as { agents: any[] }).agents
+      expect(listed.map((x) => x.last?.text)).toEqual(['Which one?', 'heard: 0'])
+    } finally {
+      await again.close()
     }
   }, 60_000)
 

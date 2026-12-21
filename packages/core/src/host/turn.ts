@@ -4,6 +4,7 @@
 // the person, through the host, before anything that needs their yes.
 
 import type { Running } from '../util/spawn.js'
+import type { Ask, PaiToolName } from './pai-tools.js'
 
 // ask: every tool call that needs permission waits for the person.
 // edits: file edits in its folder run on their own; the rest asks.
@@ -58,6 +59,13 @@ export interface TurnContext {
   // takes (a tool they always allow is allowed at once). The turn's end
   // denies what's still waiting.
   ask: (tool: string, input: unknown) => Promise<Verdict>
+  // Asks the person a question (or a plan's go-ahead) and waits for their
+  // answer (null: none, as the turn ended, or it's a turn nobody follows).
+  question: (ask: Ask) => Promise<string | null>
+  // Runs one of pai's own tools (pai-tools.ts) and returns what the agent
+  // gets back; null in a turn that doesn't get them (a group's or a
+  // workflow's, which nobody follows live).
+  paiTool: ((name: PaiToolName, args: unknown) => Promise<{ ok: boolean, text: string }>) | null
   // The chat so far, oldest first, without this turn (a local agent's
   // conversation).
   history: () => Promise<Array<{ role: 'user' | 'assistant', content: string }>>

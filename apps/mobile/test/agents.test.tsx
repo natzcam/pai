@@ -68,7 +68,7 @@ describe('approvals nobody can answer any more', () => {
 })
 
 describe('the chat screen', () => {
-  const actions = (): jest.Mocked<ChatActions> => ({ send: jest.fn(async (_text: string) => {}), stop: jest.fn(async () => {}), approve: jest.fn(async (_id: string, _allow: boolean, _always?: boolean) => {}), newChat: jest.fn(async () => {}) })
+  const actions = (): jest.Mocked<ChatActions> => ({ send: jest.fn(async (_text: string) => {}), stop: jest.fn(async () => {}), approve: jest.fn(async (_id: string, _allow: boolean, _always?: boolean, _message?: string) => {}), answer: jest.fn(async (_id: string, _text: string) => {}), newChat: jest.fn(async () => {}) })
 
   it('sends, and answers what the agent asks', async () => {
     const a = actions()
@@ -77,12 +77,62 @@ describe('the chat screen', () => {
     expect(screen.getByText('waiting for you')).toBeTruthy()
     expect(screen.getByText('rm -rf build')).toBeTruthy()
     await fireEvent.press(screen.getByLabelText('Deny'))
-    await waitFor(() => { expect(a.approve).toHaveBeenCalledWith('p1', false, undefined) })
+    await waitFor(() => { expect(a.approve).toHaveBeenCalledWith('p1', false, undefined, undefined) })
     await fireEvent.press(screen.getByLabelText('Always allow Bash for this agent'))
-    await waitFor(() => { expect(a.approve).toHaveBeenCalledWith('p1', true, true) })
+    await waitFor(() => { expect(a.approve).toHaveBeenCalledWith('p1', true, true, undefined) })
     // While it works, you can stop it.
     await fireEvent.press(screen.getByLabelText('Stop'))
     await waitFor(() => { expect(a.stop).toHaveBeenCalled() })
+  })
+
+  it('answers a question with a tap, or in your own words, and a plan with a go-ahead', async () => {
+    const a = actions()
+    const asked = hostItems([ev(1, { kind: 'user', text: 'set up the stores' }), ev(2, { kind: 'question', questionId: 'q1', form: 'question', text: 'Which store first?', options: [{ label: 'TestFlight', detail: 'needs an Apple key' }, { label: 'Play internal', detail: null }], other: true, steps: [] })])
+    await render(<Chat title='lahar' subtitle='desk' items={asked} busy error={null} actions={a} onBack={() => {}} />)
+    expect(screen.getByText('waiting for you')).toBeTruthy()
+    expect(screen.queryByLabelText('Message')).toBeNull()
+    await fireEvent.press(screen.getByLabelText('Play internal'))
+    await waitFor(() => { expect(a.answer).toHaveBeenCalledWith('q1', 'Play internal') })
+    await fireEvent.press(screen.getByLabelText('Something else…'))
+    await fireEvent.changeText(screen.getByLabelText('Your answer'), 'Both, Play first')
+    await fireEvent.press(screen.getByLabelText('Send'))
+    await waitFor(() => { expect(a.answer).toHaveBeenCalledWith('q1', 'Both, Play first') })
+    // Answered, it's a line in the chat, and the composer is back.
+    const answered = hostItems([ev(3, { kind: 'answered', questionId: 'q1', text: 'Play internal' })], asked)
+    await screen.rerender(<Chat title='lahar' subtitle='desk' items={answered} busy error={null} actions={a} onBack={() => {}} />)
+    expect(screen.getByText('You: Play internal')).toBeTruthy()
+    expect(screen.getByLabelText('Message')).toBeTruthy()
+
+    const planned = hostItems([ev(4, { kind: 'question', questionId: 'q2', form: 'plan', text: 'Fix the parser', options: [], other: true, steps: ['Add a test', 'Fix parse()'] })], answered)
+    await screen.rerender(<Chat title='lahar' subtitle='desk' items={planned} busy error={null} actions={a} onBack={() => {}} />)
+    expect(screen.getByText('Fix parse()')).toBeTruthy()
+    await fireEvent.press(screen.getByLabelText('Go with this plan'))
+    await waitFor(() => { expect(a.answer).toHaveBeenCalledWith('q2', 'Yes, go ahead with this plan.') })
+    // Its turn ended first: no longer asked.
+    await screen.rerender(<Chat title='lahar' subtitle='desk' items={hostItems([ev(5, { kind: 'done', ok: true, why: null, cost: null })], planned)} busy={false} error={null} actions={a} onBack={() => {}} />)
+    expect(screen.getByText('Not answered')).toBeTruthy()
+  })
+
+  it('says no with what to do instead', async () => {
+    const a = actions()
+    const items = hostItems([ev(1, { kind: 'user', text: 'clean up' }), ev(2, { kind: 'approval', approvalId: 'p1', tool: 'Bash', summary: 'rm -rf build', input: '{}' })])
+    await render(<Chat title='coder' subtitle='desk' items={items} busy error={null} actions={a} onBack={() => {}} canSayWhy />)
+    await fireEvent.press(screen.getByLabelText('No, and say what to do instead…'))
+    await fireEvent.changeText(screen.getByLabelText('What to do instead'), 'Only remove build/tmp')
+    await fireEvent.press(screen.getByLabelText('Say no'))
+    await waitFor(() => { expect(a.approve).toHaveBeenCalledWith('p1', false, undefined, 'Only remove build/tmp') })
+  })
+
+  it('shows the next steps the agent suggests, which fill the message box', async () => {
+    const a = actions()
+    const items = hostItems([ev(1, { kind: 'user', text: 'fix it' }), ev(2, { kind: 'reply', text: 'Fixed.' }), ev(3, { kind: 'suggest', items: [{ label: 'Run the tests', text: 'Run the tests, please.' }, { label: 'Commit', text: 'Commit this.' }] }), ev(4, { kind: 'done', ok: true, why: null, cost: null })])
+    await render(<Chat title='coder' subtitle='desk' items={items} busy={false} error={null} actions={a} onBack={() => {}} />)
+    await fireEvent.press(screen.getByLabelText('Run the tests'))
+    expect(screen.getByLabelText('Message').props.value).toBe('Run the tests, please.')
+    expect(a.send).not.toHaveBeenCalled()
+    // Gone once you've said something new, and while it works.
+    await screen.rerender(<Chat title='coder' subtitle='desk' items={hostItems([ev(5, { kind: 'user', text: 'commit' })], items)} busy error={null} actions={a} onBack={() => {}} />)
+    expect(screen.queryByLabelText('Commit')).toBeNull()
   })
 
   it('sends a message when the agent is idle', async () => {

@@ -185,6 +185,7 @@ export function useCloudChat (agent: CloudAgent): { items: ChatItem[], busy: boo
     send: async (text) => { await sendEvents([{ type: 'user.message', content: [{ type: 'text', text }] }]) },
     stop: async () => { if (session) await sendEvents([{ type: 'user.interrupt' }]) },
     approve: async (id, allow) => { await sendEvents([{ type: 'user.tool_confirmation', tool_use_id: id, result: allow ? 'allow' : 'deny' }]) },
+    answer: null,
     newChat: async () => { await update(agent.id, { sessionId: null }); setSession(null) }
   }
   return { items: cloudItems(events), busy: cloudBusy(events), error, actions }

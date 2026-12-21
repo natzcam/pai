@@ -22,7 +22,7 @@
 
 import { execFile } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { appendFile, mkdir, readFile, readdir, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, open, readFile, readdir, realpath, rm, stat, unlink, writeFile } from 'node:fs/promises'
 import { connect, createServer } from 'node:net'
 import type { Server, Socket } from 'node:net'
 import { homedir, hostname, tmpdir } from 'node:os'
@@ -38,6 +38,8 @@ import { HOST_METHODS, HOST_PREFIX } from './methods.js'
 import { EXPO_PUSH, isPushToken, push } from './push.js'
 import type { Note } from './push.js'
 import { AGENT_HARNESSES, AGENT_MODES, ENV_KEEP, MAX_FIELD, clip, summarize } from './turn.js'
+import { answerText, askOf, isPaiTool, suggestionsOf } from './pai-tools.js'
+import type { Ask, Option, PaiToolName, Suggestion } from './pai-tools.js'
 import type { AgentHarness, AgentMode, HostAgent, TurnContext, TurnResult, Verdict } from './turn.js'
 
 export { AGENT_HARNESSES, AGENT_MODES, HOST_METHODS, HOST_PREFIX, summarize }
@@ -70,6 +72,13 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'toolResult', toolId: string, ok: boolean, text: string }
   | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string }
   | { kind: 'decided', approvalId: string, allow: boolean, always: boolean, gone?: boolean }
+  // A question for the person (pai-tools.ts): pick an option, or go ahead
+  // with a plan's steps; `answered` says what they said (null: nobody
+  // answered, as its turn ended).
+  | { kind: 'question', questionId: string, form: Ask['form'], text: string, options: Option[], other: boolean, steps: string[] }
+  | { kind: 'answered', questionId: string, text: string | null }
+  // Next steps the agent offers, as buttons that fill the message box.
+  | { kind: 'suggest', items: Suggestion[] }
   | { kind: 'done', ok: boolean, why: string | null, cost: number | null }
   | { kind: 'cleared' }
 )
@@ -116,6 +125,9 @@ const NOTIFY_AFTER = 15_000
 const MAX_PHONES = 16
 
 interface Pending { agent: string, tool: string, resolve: (v: Verdict) => void }
+interface Question { agent: string, resolve: (text: string | null) => void }
+// What the list shows of an agent's chat: its latest message.
+export interface Last { at: number, text: string }
 // `quiet`: a turn of a group or a workflow (work/worker.ts), whose end
 // isn't the person's to hear about (its group or run tells them).
 interface Running { abort: AbortController, token: string, mcp: string, quiet: boolean, ended?: Promise<void> }
@@ -132,6 +144,8 @@ export class Host {
   #running = new Map<string, Running>()
   #tokens = new Map<string, string>()
   #pending = new Map<string, Pending>()
+  #questions = new Map<string, Question>()
+  #last = new Map<string, Last>()
   #pids = new Set<number>()
   #server: Server | null = null
   #saving: Promise<void> = Promise.resolve()
@@ -179,6 +193,7 @@ export class Host {
     await writeFile(join(this.#dir, 'approver.cjs'), APPROVER_SCRIPT)
     const saved = await readJson<{ agents?: HostAgent[] }>(join(this.#dir, 'agents.json'))
     for (const a of saved?.agents ?? []) this.#agents.set(a.id, { ...a, url: a.url ?? null, allowed: a.allowed ?? [] })
+    await Promise.all([...this.#agents.keys()].map(async (id) => { await this.#loadLast(id) }))
     for (const [device, token] of Object.entries((await readJson<{ phones?: Record<string, string> }>(join(this.#dir, 'phones.json')))?.phones ?? {})) {
       if (isPushToken(token)) this.#phones.set(device, token)
     }
@@ -201,6 +216,8 @@ export class Host {
     for (const pid of this.#pids) killGroup(pid)
     for (const p of this.#pending.values()) p.resolve({ allow: false, message: 'The host is shutting down' })
     this.#pending.clear()
+    for (const q of this.#questions.values()) q.resolve(null)
+    this.#questions.clear()
     for (const w of this.#waiters) w()
     await new Promise<void>((resolve) => { this.#server ? this.#server.close(() => { resolve() }) : resolve() })
     // Each stopped turn keeps its session and says it's done before the end.
@@ -231,6 +248,7 @@ export class Host {
       case 'History': return await this.historyAt(str(p, 'agent'))
       case 'Events': return await this.events(num(p, 'after'), optNum(p, 'wait') ?? MAX_WAIT, optString(p, 'epoch'), optString(p, 'watching'))
       case 'Approve': this.approve(str(p, 'approvalId'), p.allow === true, { always: p.always === true, ...(optString(p, 'message') !== undefined ? { message: optString(p, 'message')! } : {}) }); return {}
+      case 'Answer': this.answer(str(p, 'questionId'), str(p, 'text', MAX_TEXT)); return {}
       case 'Diff': return await this.diff(str(p, 'agent'))
       case 'SetPush': await this.setPush(device, p.token === null ? null : str(p, 'token', 200)); return {}
     }
@@ -274,9 +292,19 @@ export class Host {
     return this.#running.has(id)
   }
 
-  #view (a: HostAgent): HostAgent & { busy: boolean, waiting: number } {
-    const waiting = [...this.#pending.values()].filter((p) => p.agent === a.id).length
-    return { ...a, busy: this.#running.has(a.id), waiting }
+  // What the phone gets of an agent: also whether it's working, how many
+  // things wait for the person, its latest message, and the command that
+  // goes on with its conversation on this computer (null: none yet).
+  #view (a: HostAgent): HostAgent & { busy: boolean, waiting: number, last: Last | null, resume: string | null } {
+    const waiting = [...this.#pending.values(), ...this.#questions.values()].filter((p) => p.agent === a.id).length
+    return { ...a, busy: this.#running.has(a.id), waiting, last: this.#last.get(a.id) ?? null, resume: this.#resume(a) }
+  }
+
+  #resume (a: HostAgent): string | null {
+    if (a.session === null || a.harness === 'local') return null
+    const dir = this.#opts.claudeConfigDir
+    const run = a.harness === 'claude' ? `${dir ? `CLAUDE_CONFIG_DIR=${quote(dir)} ` : ''}claude --resume ${quote(a.session)}` : `codex resume ${quote(a.session)}`
+    return `cd ${quote(a.cwd)} && ${run}`
   }
 
   async createAgent (p: Record<string, unknown>): Promise<HostAgent> {
@@ -333,6 +361,7 @@ export class Host {
     this.stop(id)
     this.#agents.delete(id)
     this.#seen.delete(id)
+    this.#last.delete(id)
     await this.#save()
     await rm(this.#chatFile(id), { force: true })
   }
@@ -364,6 +393,12 @@ export class Host {
         if (p.agent !== a.id) continue
         p.resolve({ allow: false, message: 'The turn ended' })
         this.#pending.delete(pid)
+      }
+      for (const [qid, q] of this.#questions) {
+        if (q.agent !== a.id) continue
+        this.#questions.delete(qid)
+        q.resolve(null)
+        this.#emit({ agent: a.id, kind: 'answered', questionId: qid, text: null })
       }
       void unlink(run.mcp).catch(() => {})
       if (run.quiet) this.#quietDone.add(a.id)
@@ -455,6 +490,18 @@ export class Host {
     }
     p.resolve(allow ? { allow: true } : { allow: false, message: opts.message ?? 'The person said no' })
     this.#emit({ agent: p.agent, kind: 'decided', approvalId, allow, always })
+  }
+
+  // The person's answer to a question (an option's label, their own words,
+  // or what they said to a plan).
+  answer (questionId: string, text: string): void {
+    const q = this.#questions.get(questionId)
+    if (!q) throw PaiRpcError.invalidParams('That question was already answered, or its turn ended', 'questionId')
+    const said = text.trim()
+    if (!said) throw PaiRpcError.invalidParams('Say something', 'text')
+    this.#questions.delete(questionId)
+    q.resolve(said)
+    this.#emit({ agent: q.agent, kind: 'answered', questionId, text: said })
   }
 
   // What the agent changed in its folder: git's view of the working tree
@@ -550,7 +597,7 @@ export class Host {
   #notable (e: HostEvent): void {
     if (e.kind === 'done' && this.#quietDone.delete(e.agent)) return
     if (this.#phones.size === 0 || this.#closed) return
-    if (e.kind !== 'approval' && !(e.kind === 'done' && e.why !== 'Stopped')) return
+    if (e.kind !== 'approval' && e.kind !== 'question' && !(e.kind === 'done' && e.why !== 'Stopped')) return
     const timer = setTimeout(() => {
       this.#timers.delete(timer)
       void this.#push(e).catch(() => {})
@@ -574,6 +621,10 @@ export class Host {
       // Answered meanwhile, or its turn is over.
       if (!this.#pending.has(e.approvalId)) return
       note = { body: `${a.name} on ${this.#name} wants to use ${e.tool}`, agent: a.id }
+    } else if (e.kind === 'question') {
+      if (!this.#questions.has(e.questionId)) return
+      // What it asks stays off the push service, as a command does.
+      note = { body: e.form === 'plan' ? `${a.name} on ${this.#name} has a plan for you` : `${a.name} on ${this.#name} is asking you something`, agent: a.id }
     } else if (e.kind === 'done') {
       // Another turn has started since (the host's own, or the person's).
       if (this.#running.has(e.agent)) return
@@ -610,6 +661,10 @@ export class Host {
       pids: { add: (pid) => this.#pids.add(pid), delete: (pid) => this.#pids.delete(pid) },
       emit: (e) => { this.#emit({ agent: a.id, ...e }) },
       ask: async (tool, input) => await this.#ask(a.id, tool, input),
+      // A group's or a workflow's turn, which nobody follows live, asks
+      // nobody: its questions go unanswered.
+      question: run.quiet ? async () => null : async (ask) => await this.#question(a.id, ask),
+      paiTool: run.quiet ? null : async (tool, args) => await this.#paiTool(a.id, tool, args),
       history: async () => await this.#conversation(a.id, userSeq),
       approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token }
     }
@@ -662,7 +717,37 @@ export class Host {
     })
   }
 
-  // A permission request from a Claude Code turn's approver (approver.ts).
+  // Asks the person a question, and waits for their answer (null: the
+  // turn ended first, or `gone` cancelled it).
+  async #question (agent: string, ask: Ask, gone?: (cancel: () => void) => void): Promise<string | null> {
+    if (!this.#agents.has(agent) || this.#closed || !this.#running.has(agent)) return null
+    return await new Promise<string | null>((resolve) => {
+      const questionId = randomBytes(8).toString('hex')
+      this.#questions.set(questionId, { agent, resolve })
+      gone?.(() => {
+        if (!this.#questions.delete(questionId)) return
+        resolve(null)
+        this.#emit({ agent, kind: 'answered', questionId, text: null })
+      })
+      this.#emit({ agent, kind: 'question', questionId, form: ask.form, text: ask.text, options: ask.form === 'question' ? ask.options : [], other: ask.form === 'question' ? ask.other : true, steps: ask.form === 'plan' ? ask.steps : [] })
+    })
+  }
+
+  // One of pai's own tools, for an agent in a turn.
+  async #paiTool (agent: string, tool: PaiToolName, args: unknown, gone?: (cancel: () => void) => void): Promise<{ ok: boolean, text: string }> {
+    if (tool === 'suggest_next') {
+      const items = suggestionsOf(args)
+      if (items.length === 0) return { ok: false, text: 'Give at least one suggestion, each with a label' }
+      this.#emit({ agent, kind: 'suggest', items })
+      return { ok: true, text: 'Shown to the person as buttons. End your turn now.' }
+    }
+    const ask = askOf(tool, args)
+    if (ask === null) return { ok: false, text: tool === 'ask_user' ? 'Give a question (and options)' : 'Give a title and steps' }
+    return { ok: true, text: answerText(ask, await this.#question(agent, ask, gone)) }
+  }
+
+  // A call from a Claude Code turn's MCP server (approver.ts): a
+  // permission request, or one of pai's own tools.
   #onApprover (conn: Socket): void {
     let buf = ''
     conn.setEncoding('utf-8')
@@ -674,7 +759,7 @@ export class Host {
         if (buf.length > 1_000_000) conn.destroy()
         return
       }
-      let req: { token?: unknown, tool?: unknown, input?: unknown }
+      let req: { token?: unknown, tool?: unknown, input?: unknown, call?: unknown, args?: unknown }
       try {
         req = JSON.parse(buf.slice(0, nl))
       } catch {
@@ -684,6 +769,12 @@ export class Host {
       buf = ''
       const reply = (verdict: object): void => { if (!conn.destroyed) conn.end(JSON.stringify(verdict) + '\n') }
       const agentId = typeof req.token === 'string' ? this.#tokens.get(req.token) : undefined
+      if (typeof req.call === 'string') {
+        const run = agentId === undefined ? undefined : this.#running.get(agentId)
+        if (agentId === undefined || run === undefined || run.quiet || !isPaiTool(req.call)) return reply({ ok: false, text: 'Not a turn this host is running' })
+        void this.#paiTool(agentId, req.call, req.args, (cancel) => { conn.on('close', cancel) }).then(reply)
+        return
+      }
       if (agentId === undefined || !this.#agents.has(agentId)) return reply({ behavior: 'deny', message: 'Not a turn this host is running' })
       const tool = typeof req.tool === 'string' ? req.tool : 'tool'
       void this.#ask(agentId, tool, req.input, (cancel) => { conn.on('close', cancel) }).then((v) => {
@@ -696,6 +787,8 @@ export class Host {
 
   #emit (e: NewEvent): HostEvent {
     const event = { ...e, seq: ++this.#seq, epoch: this.epoch, at: Date.now() } as HostEvent
+    const said = lastOf(event)
+    if (said !== null) this.#last.set(event.agent, { at: event.at, text: said })
     this.#ring.push(event)
     if (this.#ring.length > RING) this.#ring.splice(0, this.#ring.length - RING)
     if (event.kind !== 'delta' && this.#agents.has(event.agent)) {
@@ -720,6 +813,21 @@ export class Host {
 
   #chatFile (id: string): string {
     return join(this.#dir, 'chats', `${id}.jsonl`)
+  }
+
+  // The latest message in an agent's kept chat (the end of its file).
+  async #loadLast (id: string): Promise<void> {
+    const lines = (await tail(this.#chatFile(id), 64_000)).split('\n').reverse()
+    for (const line of lines) {
+      let e: HostEvent
+      try {
+        e = JSON.parse(line)
+      } catch {
+        continue
+      }
+      const said = lastOf(e)
+      if (said !== null) { this.#last.set(id, { at: e.at, text: said }); return }
+    }
   }
 
   #agent (id: string): HostAgent {
@@ -791,4 +899,39 @@ function mode (p: Record<string, unknown>): AgentMode | undefined {
   if (p.mode === undefined) return undefined
   if (!(AGENT_MODES as readonly unknown[]).includes(p.mode)) throw PaiRpcError.invalidParams(`mode is one of ${AGENT_MODES.join(', ')}`, 'mode')
   return p.mode as AgentMode
+}
+
+// What the list shows for an event (null: it shows the one before).
+function lastOf (e: HostEvent): string | null {
+  switch (e.kind) {
+    case 'user': return clip(`You: ${e.text}`, 200)
+    case 'reply': return e.text.trim() === '' ? null : clip(e.text, 200)
+    case 'question': return clip(e.form === 'plan' ? `Plan: ${e.text}` : e.text, 200)
+    case 'approval': return clip(`Wants to use ${e.tool}: ${e.summary}`, 200)
+    case 'done': return e.ok || e.why === 'Stopped' ? null : clip(`Stopped: ${e.why ?? 'it failed'}`, 200)
+    case 'cleared': return 'New chat'
+  }
+  return null
+}
+
+// A shell word for `s`.
+function quote (s: string): string {
+  return /^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`
+}
+
+// The last `bytes` of a file ('' if it can't be read).
+async function tail (path: string, bytes: number): Promise<string> {
+  let fh
+  try {
+    fh = await open(path, 'r')
+    const size = (await fh.stat()).size
+    const start = Math.max(0, size - bytes)
+    const buf = Buffer.alloc(size - start)
+    await fh.read(buf, 0, buf.length, start)
+    return buf.toString('utf-8')
+  } catch {
+    return ''
+  } finally {
+    await fh?.close()
+  }
 }

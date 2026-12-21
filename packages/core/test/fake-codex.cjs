@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// A stand-in for `codex app-server` (host.test.ts): its JSON-RPC over stdio, one JSON object a line, no "jsonrpc" field. A turn says what it was told; "shell" asks to run a command and waits for the answer; "sleep" runs until interrupted; "flags" answers with the thread's settings; "fail" fails. A thread id "gone" can't be resumed; "flaky" fails to, for now.
+// A stand-in for `codex app-server` (host.test.ts): its JSON-RPC over stdio, one JSON object a line, no "jsonrpc" field. A turn says what it was told; "shell" asks to run a command and waits for the answer; "sleep" runs until interrupted; "flags" answers with the thread's settings; "fail" fails; "wonder" asks only Codex's own question; "choose" asks through pai's ask_user (a dynamic tool, if the thread has it) and Codex's own question, then offers next steps. A thread id "gone" can't be resumed; "flaky" fails to, for now.
 const readline = require('node:readline')
 const send = (m) => process.stdout.write(JSON.stringify(m) + '\n')
 const note = (method, params) => send({ method, params })
@@ -22,6 +22,20 @@ async function turn (turnId, text) {
   if (text.includes('sleep')) { interrupt = () => done(turnId, 'interrupted'); return }
   if (text.includes('fail')) { note('error', { error: { message: 'out of credits' }, willRetry: false }); return done(turnId, 'failed', { message: 'out of credits' }) }
   if (text.includes('flags')) { say(turnId, JSON.stringify(settings)); return done(turnId) }
+  if (text.includes('choose')) {
+    // A resumed thread keeps the tools it started with.
+    if (!resumed && !settings.dynamicTools?.some((t) => t.name === 'ask_user')) { say(turnId, 'no pai tools'); return done(turnId) }
+    const r = await ask('item/tool/call', { threadId: thread, turnId, callId: 'k1', tool: 'ask_user', arguments: { question: 'Which one?', options: [{ label: 'A' }, { label: 'B' }] } })
+    const own = await ask('item/tool/requestUserInput', { threadId: thread, turnId, itemId: 'i1', questions: [{ id: 'q', header: 'Color', question: 'Pick one', options: [{ label: 'Red', description: 'warm' }], isOther: true }, { id: 'k', header: 'Key', question: 'Your API key', isSecret: true }] })
+    await ask('item/tool/call', { threadId: thread, turnId, callId: 'k2', tool: 'suggest_next', arguments: { suggestions: [{ label: 'Commit', text: 'Commit this.' }] } })
+    say(turnId, 'got: ' + r.contentItems[0].text + ' / ' + own.answers.q.answers.join(',') + ' / key: ' + own.answers.k.answers.length)
+    return done(turnId)
+  }
+  if (text.includes('wonder')) {
+    const own = await ask('item/tool/requestUserInput', { threadId: thread, turnId, itemId: 'i2', questions: [{ id: 'q', header: 'Color', question: 'Pick one', options: [{ label: 'Red', description: 'warm' }] }] })
+    say(turnId, 'heard: ' + own.answers.q.answers.length)
+    return done(turnId)
+  }
   if (text.includes('shell')) {
     const item = { type: 'commandExecution', id: 'c-' + turnId, command: 'rm -rf build', cwd: settings.cwd, status: 'inProgress', aggregatedOutput: null, exitCode: null }
     note('item/started', { threadId: thread, turnId, item })

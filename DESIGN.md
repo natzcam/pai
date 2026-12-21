@@ -117,7 +117,10 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
     `turn/start`, and stops the server at `turn/completed`. Its server
     requests for approval (`item/commandExecution/requestApproval`,
     `item/fileChange/requestApproval`) go to the person as tools `shell`
-    and `edit`; any other request gets an error. A thread Codex no longer
+    and `edit`, and its own questions (`item/tool/requestUserInput`) as
+    `question`s; any other request gets an error. pai's tools are the
+    thread's dynamic tools from `thread/start` (so `initialize` opts into
+    the experimental API). A thread Codex no longer
     has fails the turn, and the next message starts a new one; a resume
     that fails otherwise keeps it.
   - `local` (`local.ts`): a model behind an OpenAI-compatible API on the
@@ -136,7 +139,8 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
 - **A turn** (`Send`) runs one at a time per agent. Its output becomes
   **events**: `user`, `delta` (the reply as it streams), `reply` (each
   whole message), `tool` and `toolResult`, `approval` and `decided`
-  (with `gone` when the request was withdrawn, not answered), `done`
+  (with `gone` when the request was withdrawn, not answered), `question`
+  and `answered` (with `text` null when nobody answered), `suggest`, `done`
   (ok, why, cost), `cleared`. `done` comes once the turn is over,
   so a `Send` right after it is taken; a new chat during a turn is
   `cleared` after that turn's `done`. `Stop` ends the turn: Claude Code
@@ -157,6 +161,26 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   the same storage finds it answering and won't start) with the turn's
   token. A request waits as long as it takes (`MCP_TOOL_TIMEOUT` is set
   to a week); one still waiting when its turn ends is denied.
+- **pai's tools** (`pai-tools.ts`), the same for every agent with tools:
+  `ask_user` (a question with options, and whether it may be answered in
+  the person's own words), `propose_plan` (a title and steps, for a
+  go-ahead or what to change) and `suggest_next` (up to 4 next steps,
+  each a label and the message it puts in the box). The first two emit
+  `question` and wait for `Answer {questionId, text}` (the turn's end
+  answers null); the last emits `suggest` and returns at once. The agent
+  is told about them (`PAI_GUIDE`: Claude Code's appended system prompt,
+  Codex's developer instructions). Claude Code gets them from the same
+  MCP server as `approve` (with `PAI_HOST_TOOLS` set), allowed up front,
+  and its own `AskUserQuestion` is off; Codex as dynamic tools. Neither
+  shows them as tool steps. A group's or a workflow's turn doesn't get
+  them. The phone shows a question or plan in the panel an approval
+  takes, and suggestions as buttons over the composer that only fill it.
+- **What the phone lists** (`Agents`): each agent with whether it's
+  working, how many things wait for the person (approvals and
+  questions), its chat's latest message (`last`, read back from the end
+  of its chat file at start), and `resume`, the command that goes on with
+  its conversation in a terminal on the computer (`claude --resume`, with
+  the agents' config folder, or `codex resume`).
 - **Reading events:** every event gets a sequence number; the host keeps the
   last 4000 in memory, and the lasting ones (all but `delta`) per agent in
   `host/chats/<id>.jsonl`. `Events {after, wait, epoch, watching}` is a
@@ -166,13 +190,14 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
 - **Notifications** (`push.ts`): each phone gives each computer its Expo
   push token (`SetPush`, kept per device in `host/phones.json`, up to 16),
   over the identity's own connections, so only its own devices hold it.
-  An `approval`, or a `done` the person didn't stop, is pushed to every
+  An `approval`, a `question`, or a `done` the person didn't stop, is pushed to every
   phone 15 s later unless a phone has seen it by then: `Events` with
   `watching: <agent>` says that phone's chat with the agent has everything
   up to `after`, and so does `History`. An approval answered meanwhile, or
   a `done` followed by another turn, isn't sent. A push says "<agent> on
-  <computer> wants to use <tool>", "… is done" or "… stopped", never what
-  it said or the command, with the agent and the computer's device key as
+  <computer> wants to use <tool>", "… is asking you something", "… has a
+  plan for you", "… is done" or "… stopped", never what it said, asked
+  or the command, with the agent and the computer's device key as
   its data, so a tap opens the chat. A token Expo says is no longer
   registered is dropped.
 - **What it changed** (`Diff`): git's view of the agent's folder, per file:
@@ -302,7 +327,8 @@ packages/core/src/
   host/codex.ts         a Codex turn (codex app-server)
   host/local.ts         a local model's turn (an OpenAI-compatible API)
   host/push.ts          notifications through Expo Push
-  host/approver.ts      the permission prompt tool Claude Code agents ask
+  host/approver.ts      the MCP server Claude Code agents ask: approvals and pai's tools
+  host/pai-tools.ts     pai's own tools: ask_user, propose_plan, suggest_next
   host/methods.ts       the host's method names
   work/                 the work base: groups, workflows and jobs (state.ts), and the worker that runs a computer's jobs
   util/                 Autobase replicas, files, the storage lock, process groups
