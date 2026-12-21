@@ -60,19 +60,23 @@ export const radius = { sm: 4, md: 6, lg: 8 } as const
 // Touch targets are at least this tall (48dp, above iOS's 44pt too).
 export const TOUCH = 48
 
-// A fixed-width face: each platform names its own.
-export const MONO = IOS ? 'Menlo' : 'monospace'
+// The app's faces, built into it (app.json's expo-font has their weights:
+// Inter's 400, 500 and 600, JetBrains Mono's 400 and 700).
+export const SANS = 'Inter'
+export const MONO = 'JetBrains Mono'
+// Its ligatures off: -- and != read as what they are.
+const PLAIN = { fontFamily: MONO, fontVariant: ['no-contextual'] } as const satisfies TextStyle
 
 export const type = {
-  title: { fontSize: 22, lineHeight: 28, fontWeight: '600', letterSpacing: -0.3 },
-  heading: { fontSize: 15, fontWeight: '600' },
-  headline: { fontSize: 15, fontWeight: '600' },
-  body: { fontSize: 15, lineHeight: 22 },
-  label: { fontSize: 14, fontWeight: '600' },
-  caption: { fontSize: 13, lineHeight: 18 },
-  overline: { fontSize: 13, fontWeight: '600' },
-  mono: { fontFamily: MONO, fontSize: 13, lineHeight: 19 },
-  monoSmall: { fontFamily: MONO, fontSize: 12, lineHeight: 18 }
+  title: { fontFamily: SANS, fontSize: 22, lineHeight: 28, fontWeight: '600', letterSpacing: -0.3 },
+  heading: { fontFamily: SANS, fontSize: 15, fontWeight: '600' },
+  headline: { fontFamily: SANS, fontSize: 15, fontWeight: '600' },
+  body: { fontFamily: SANS, fontSize: 15, lineHeight: 22 },
+  label: { fontFamily: SANS, fontSize: 14, fontWeight: '600' },
+  caption: { fontFamily: SANS, fontSize: 13, lineHeight: 18 },
+  overline: { fontFamily: SANS, fontSize: 13, fontWeight: '600' },
+  mono: { ...PLAIN, fontSize: 13, lineHeight: 19 },
+  monoSmall: { ...PLAIN, fontSize: 12, lineHeight: 18 }
 } as const satisfies Record<string, TextStyle>
 
 // Line icons (Ionicons), on both platforms.
@@ -145,7 +149,7 @@ export function BackSwipe ({ children }: { children: ReactNode }): ReactNode {
 // The app's name, as you type it: in the bar of each tab, and on the
 // screens before them (starting, joining, the lock).
 export function Wordmark ({ size = 22 }: { size?: number }): ReactNode {
-  return <Text accessibilityLabel='pai' style={{ fontFamily: MONO, fontSize: size, lineHeight: Math.round(size * 1.3), fontWeight: '700', color: useTheme().accent }}>pai</Text>
+  return <Text accessibilityLabel='pai' style={{ ...PLAIN, fontSize: size, lineHeight: Math.round(size * 1.3), fontWeight: '700', color: useTheme().accent }}>pai</Text>
 }
 
 // A screen's bar. A tab's screen (no back) has the app's name before its
@@ -357,7 +361,7 @@ export function Prose ({ children, live }: { children: string, live?: boolean })
           )
         : (
           <Text key={i} selectable style={[type.body, { color: t.text }]}>
-            {b.text.split(/(`[^`\n]+`)/).map((part, j) => j % 2 === 1 ? <Text key={j} style={{ fontFamily: MONO, fontSize: 13, backgroundColor: t.pressed }}>{part.slice(1, -1)}</Text> : part)}{cursor(i)}
+            {b.text.split(/(`[^`\n]+`)/).map((part, j) => j % 2 === 1 ? <Text key={j} style={{ ...PLAIN, fontSize: 13, backgroundColor: t.pressed }}>{part.slice(1, -1)}</Text> : part)}{cursor(i)}
           </Text>
           ))}
     </View>
@@ -520,7 +524,7 @@ const styles = StyleSheet.create({
   field: { borderWidth: 1, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md, minHeight: TOUCH },
   multiline: { minHeight: 88, textAlignVertical: 'top' },
   flow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
-  chip: { fontSize: 12, fontWeight: '600', borderRadius: radius.sm, paddingHorizontal: space.sm - 2, paddingVertical: 2, overflow: 'hidden' },
+  chip: { fontFamily: SANS, fontSize: 12, fontWeight: '600', borderRadius: radius.sm, paddingHorizontal: space.sm - 2, paddingVertical: 2, overflow: 'hidden' },
   codeBlock: { flexGrow: 0, borderRadius: radius.md, borderWidth: LINE },
   mine: { borderRadius: radius.lg, borderWidth: LINE, paddingHorizontal: space.md, paddingVertical: space.sm + 2 },
   empty: { paddingVertical: space.xs },
