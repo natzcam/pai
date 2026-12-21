@@ -198,7 +198,9 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   Claude Code gets them from the same MCP server as `approve` (with
   `PAI_HOST_TOOLS` set), allowed up front, and its own `AskUserQuestion`
   is off; Antigravity from that server too, its own `ask_question` refused
-  by the gate; Codex as dynamic tools. None shows them as tool steps. A group's or a workflow's turn doesn't get
+  by the gate (it gives a tool 3 minutes, so the question is asked while
+  it waits for permission to call the tool, which then returns the
+  answer); Codex as dynamic tools. None shows them as tool steps. A group's or a workflow's turn doesn't get
   them. The phone shows a question or plan in the panel an approval
   takes, and suggestions as buttons over the composer that only fill it.
 - **What the phone lists** (`Agents`): each agent with whether it's

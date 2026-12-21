@@ -67,6 +67,9 @@ export interface TurnContext {
   // gets back; null in a turn that doesn't get them (a group's or a
   // workflow's, which nobody follows live).
   paiTool: ((name: PaiToolName, args: unknown) => Promise<{ ok: boolean, text: string }>) | null
+  // Asks what one of pai's tools would (a question, a plan) before the
+  // harness calls it, and keeps the answer for when it does.
+  askAhead: (name: PaiToolName, args: unknown) => Promise<void>
   // The chat so far, oldest first, without this turn (a local agent's
   // conversation).
   history: () => Promise<Array<{ role: 'user' | 'assistant', content: string }>>

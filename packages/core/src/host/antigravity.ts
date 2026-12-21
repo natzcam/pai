@@ -105,6 +105,10 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     }
   }
 
+  const outcome = (options: any[], allow: boolean): object => {
+    const pick = options.find((o) => o?.kind === (allow ? 'allow_once' : 'reject_once'))
+    return { outcome: pick && !ctx.signal.aborted ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } }
+  }
   const stopped = new Promise<false>((resolve) => { ctx.signal.addEventListener('abort', () => { resolve(false) }, { once: true }) })
   // Its permission requests go to the person; anything else it might ask
   // gets a no.
@@ -113,19 +117,25 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     const call = params?.toolCall ?? {}
     const options: any[] = Array.isArray(params?.options) ? params.options : []
     const { name, input } = toolOf(call, a.cwd)
-    // What the gate allows needs nobody's yes, and one that may only read
-    // asks nobody: what would ask is a no.
     const id = String(call.toolCallId)
     const said = gateSaid(log, id)
     // One the gate has no record of could be anything.
     if (said === null) { unchecked(call.name); return { outcome: { outcome: 'cancelled' } } }
+    // pai's own question: asked now, for its tool to return (a tool has
+    // only minutes to answer; this waits as long as it takes).
+    if (isOwn(call) && call.name === 'call_mcp_tool' && said === 'force_ask') {
+      await Promise.race([ctx.askAhead(call.rawInput.ToolName, call.rawInput.Arguments), stopped])
+      allowed.add(id)
+      return outcome(options, true)
+    }
+    // What the gate allows needs nobody's yes, and one that may only read
+    // asks nobody: what would ask is a no.
     // A stop answers what's still waiting, or the turn couldn't end.
     const allow = said === 'allow' || (a.mode !== 'read' && await Promise.race([ctx.ask(name, input, { always: said !== 'protected', gone: (cancel) => { asking.set(id, cancel) } }).then((v) => v.allow), stopped]))
     asking.delete(id)
     if (allow) allowed.add(id)
     // Once, never for good: pai keeps what's always allowed.
-    const pick = options.find((o) => o?.kind === (allow ? 'allow_once' : 'reject_once'))
-    return { outcome: pick && !ctx.signal.aborted ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } }
+    return outcome(options, allow)
   }
 
   const lines = jsonLines((m: any) => {

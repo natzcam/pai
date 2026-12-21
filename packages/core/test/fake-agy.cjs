@@ -18,7 +18,7 @@ let cancel = null
 const waiting = new Map()
 let cancelled = false
 const update = (u) => send({ method: 'session/update', params: { sessionId: session, update: u } })
-const say = (text) => { for (const part of [text.slice(0, 3), text.slice(3)]) if (part) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: part } }) }
+const say = (text) => { if (!cancelled) for (const part of [text.slice(0, 3), text.slice(3)]) if (part) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: part } }) }
 const ask = (params) => new Promise((resolve) => { const id = 'r' + (++asked); waiting.set(id, resolve); send({ id, method: 'session/request_permission', params }) })
 
 // One tool call, through the hook, and asking when it (or agy's own rules) says so.

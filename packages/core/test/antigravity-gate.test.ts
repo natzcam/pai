@@ -80,7 +80,9 @@ describe('the gate an Antigravity agent\'s tool calls go through', () => {
 
   it('knows pai\'s own tools, and asks about what it doesn\'t know', async () => {
     const mcp = async (mode: string, ServerName: string, ToolName: string): Promise<string> => await ask(mode, 'call_mcp_tool', { ServerName, ToolName })
-    expect(await mcp('read', 'pai_host', 'ask_user')).toBe('allow')
+    expect(await mcp('read', 'pai_host', 'suggest_next')).toBe('allow')
+    // Asked while Antigravity waits for a yes, which it does for longer.
+    expect(await mcp('read', 'pai_host', 'ask_user')).toBe('force_ask')
     expect(await mcp('ask', 'pai_host', 'approve')).toBe('force_ask')
     expect(await mcp('ask', 'github', 'ask_user')).toBe('force_ask')
     expect(await mcp('read', 'github', 'list')).toBe('deny')

@@ -3,10 +3,11 @@
 // which the turn adds with agy's --add-dir, so nothing is written to the
 // person's own settings or their project). Antigravity's modes alone let
 // edits through; the gate holds an agent to pai's. It answers:
-//   allow      it goes ahead (pai's own tools, and commands that only read)
+//   allow      it goes ahead (commands that only read)
 //   deny       it doesn't (a change, by an agent that may only read)
 //   force_ask  Antigravity asks, which reaches the person, whatever the
-//              person's own rules or a project's hooks say
+//              person's own rules or a project's hooks say (for pai's own
+//              questions, that's when the person is asked)
 //              (logged as "protected" for an edit that asks every time,
 //              however much the person always allows)
 //   nothing    Antigravity's own rules decide (a read outside the folder
@@ -148,7 +149,11 @@ function readable (file, e) {
 function decide (call, e) {
   const { name } = call
   const args = call.args ?? {}
-  if (name === 'call_mcp_tool' && args.ServerName === 'pai_host' && PAI_TOOLS.includes(args.ToolName)) return { decision: 'allow' }
+  if (name === 'call_mcp_tool' && args.ServerName === 'pai_host' && PAI_TOOLS.includes(args.ToolName)) {
+    // Those that wait for the person do it while Antigravity asks: a tool
+    // has only minutes to answer, a permission request as long as it takes.
+    return args.ToolName === 'suggest_next' ? { decision: 'allow' } : { decision: 'force_ask', reason: 'pai asks the person' }
+  }
   if (name === 'ask_question' && helps === '1') return { decision: 'deny', reason: 'Ask with the ask_user tool of the pai_host MCP server instead: the person is on their phone.' }
   // What asks nobody is refused here, with why.
   if (name === 'read_file' && mode === 'read' && !readable(args.Path, e)) return { decision: 'deny', reason: 'This agent may only read in its folder, ' + e.cwd }

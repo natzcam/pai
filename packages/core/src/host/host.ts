@@ -152,7 +152,8 @@ interface Question { agent: string, resolve: (text: string | null) => void }
 export interface Last { at: number, text: string }
 // `quiet`: a turn of a group or a workflow (work/worker.ts), whose end
 // isn't the person's to hear about (its group or run tells them).
-interface Running { abort: AbortController, token: string, mcp: string, quiet: boolean, ended?: Promise<void> }
+// `ahead`: answers to what pai's tools ask, for when the agent calls them.
+interface Running { abort: AbortController, token: string, mcp: string, quiet: boolean, ahead: Map<string, { ok: boolean, text: string }>, ended?: Promise<void> }
 
 export class Host {
   readonly #opts: HostOptions
@@ -399,7 +400,7 @@ export class Host {
     if (this.#closed) throw new Error('The host is shutting down')
     if (this.#running.has(id)) throw PaiRpcError.busy(`${a.name} is still working: wait, or stop it`)
     if (!text.trim()) throw PaiRpcError.invalidParams('Say something', 'text')
-    const run: Running = { abort: new AbortController(), token: randomBytes(16).toString('hex'), mcp: join(this.#dir, `mcp-${randomBytes(6).toString('hex')}.json`), quiet: opts.quiet === true }
+    const run: Running = { abort: new AbortController(), token: randomBytes(16).toString('hex'), mcp: join(this.#dir, `mcp-${randomBytes(6).toString('hex')}.json`), quiet: opts.quiet === true, ahead: new Map() }
     this.#running.set(a.id, run)
     this.#tokens.set(run.token, a.id)
     const user = this.#emit({ agent: a.id, kind: 'user', text })
@@ -710,6 +711,9 @@ export class Host {
       // nobody: its questions go unanswered.
       question: run.quiet ? async () => null : async (ask) => await this.#question(a.id, ask),
       paiTool: run.quiet ? null : async (tool, args) => await this.#paiTool(a.id, tool, args),
+      askAhead: async (tool, args) => {
+        if (!run.quiet) run.ahead.set(aheadKey(tool, args), await this.#paiTool(a.id, tool, args))
+      },
       history: async () => await this.#conversation(a.id, userSeq),
       approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token },
       gate: join(this.#dir, 'antigravity')
@@ -818,6 +822,9 @@ export class Host {
       if (typeof req.call === 'string') {
         const run = agentId === undefined ? undefined : this.#running.get(agentId)
         if (agentId === undefined || run === undefined || run.quiet || !isPaiTool(req.call)) return reply({ ok: false, text: 'Not a turn this host is running' })
+        const key = aheadKey(req.call, req.args)
+        const ahead = run.ahead.get(key)
+        if (ahead !== undefined) { run.ahead.delete(key); return reply(ahead) }
         void this.#paiTool(agentId, req.call, req.args, (cancel) => { conn.on('close', cancel) }).then(reply)
         return
       }
@@ -958,6 +965,11 @@ function lastOf (e: HostEvent): string | null {
     case 'cleared': return 'New chat'
   }
   return null
+}
+
+// The same question, however its arguments are written.
+function aheadKey (tool: PaiToolName, args: unknown): string {
+  return JSON.stringify([tool, askOf(tool, args)])
 }
 
 // A shell word for `s`.
