@@ -705,7 +705,7 @@ export class Host {
       signal: run.abort.signal,
       pids: { add: (pid) => this.#pids.add(pid), delete: (pid) => this.#pids.delete(pid) },
       emit: (e) => { this.#emit({ agent: a.id, ...e }) },
-      ask: async (tool, input, opts) => await this.#ask(a.id, tool, input, undefined, opts?.always === false),
+      ask: async (tool, input, opts) => await this.#ask(a.id, tool, input, opts?.gone, opts?.always === false),
       // A group's or a workflow's turn, which nobody follows live, asks
       // nobody: its questions go unanswered.
       question: run.quiet ? async () => null : async (ask) => await this.#question(a.id, ask),

@@ -94,7 +94,7 @@ const READERS = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'egrep', 'fgrep', 'r
 const GIT_READS = ['status', 'log', 'diff', 'show']
 // Options with which these write, run something, follow links out of the
 // folder, or read the names of files to read.
-const GREP = /^-[^-]*R|^--d/
+const GREP = /^-[^-]*[RS]|^--d/
 const NOT = {
   ls: /^-[^-]*L|^--de/,
   wc: /^--f/,
@@ -119,9 +119,10 @@ function reads (args, cwd) {
   return list.every((words) => {
     const [cmd, ...rest] = words
     if (!READERS.includes(cmd)) return false
-    // git takes a folder with a HEAD for a repository, whose config, which
-    // the agent may have written, can name commands to run.
-    if (cmd === 'git' && (!GIT_READS.includes(rest[0]) || fs.existsSync(path.join(cwd, 'HEAD')))) return false
+    // git in a repository's subfolder shows all of it, and it takes a folder
+    // with a HEAD for a repository, whose config, which the agent may have
+    // written, can name commands to run.
+    if (cmd === 'git' && (!GIT_READS.includes(rest[0]) || !fs.existsSync(path.join(cwd, '.git')) || fs.existsSync(path.join(cwd, 'HEAD')))) return false
     return rest.every((text) => {
       if (cmd === 'echo') return true
       if (NOT[cmd]?.test(text)) return false

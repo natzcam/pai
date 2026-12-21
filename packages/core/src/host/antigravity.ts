@@ -21,6 +21,10 @@ import type { TurnContext, TurnResult } from './turn.js'
 const STOP_GRACE = 5000
 const END_GRACE = 3000
 
+// The first agy that does what a hook says for every tool, and goes by its
+// own rules when one says nothing.
+const OLDEST = [1, 5, 30]
+
 // Calls that change nothing, which may run without the gate having seen them.
 const HARMLESS = ['read_file', 'update_steps', 'ask_question']
 
@@ -58,6 +62,14 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
   let ungated: string | null = null
   const tools = new Set<string>()
   const ended = new Set<string>()
+  // The calls the person (or what they always allow) said yes to, and how
+  // to withdraw what still waits for them.
+  const allowed = new Set<string>()
+  const asking = new Map<string, () => void>()
+  const unchecked = (name: unknown): void => {
+    ungated ??= String(name)
+    kill.abort()
+  }
   const flush = (): void => {
     // Its links to files and conversations on the computer lead nowhere on a phone.
     const text = streamed.replace(/\[([^\]\n]+)\]\((?:file|conversation):\/\/[^)\s]*\)/g, '$1').trim()
@@ -71,10 +83,13 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     const over = u.status === 'completed' || u.status === 'failed'
     // One that failed ran too if it has an output (not just a reason).
     const ran = u.status === 'completed' || (u.status === 'failed' && typeof u.rawOutput === 'object' && u.rawOutput !== null)
-    if (ran && !HARMLESS.includes(u.name) && ungated === null && gateSaid(log, id) === null) {
-      ungated = String(u.name)
-      kill.abort()
+    if (ran && !HARMLESS.includes(u.name)) {
+      const said = gateSaid(log, id)
+      // The gate never saw it, or it ran without the yes the gate wanted.
+      if (said === null || said === 'deny' || ((said === 'force_ask' || said === 'protected') && !allowed.has(id))) unchecked(u.name)
     }
+    // A request it gave up on (a subagent's does, in time) stops asking.
+    if (over) asking.get(id)?.()
     // pai's own tools show as what they do (a question, buttons), not as steps.
     if (isOwn(u)) { flush(); return }
     if (!tools.has(id)) {
@@ -100,9 +115,14 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
     const { name, input } = toolOf(call, a.cwd)
     // What the gate allows needs nobody's yes, and one that may only read
     // asks nobody: what would ask is a no.
-    const said = gateSaid(log, String(call.toolCallId))
+    const id = String(call.toolCallId)
+    const said = gateSaid(log, id)
+    // One the gate has no record of could be anything.
+    if (said === null) { unchecked(call.name); return { outcome: { outcome: 'cancelled' } } }
     // A stop answers what's still waiting, or the turn couldn't end.
-    const allow = said === 'allow' || (a.mode !== 'read' && await Promise.race([ctx.ask(name, input, { always: said !== 'protected' }).then((v) => v.allow), stopped]))
+    const allow = said === 'allow' || (a.mode !== 'read' && await Promise.race([ctx.ask(name, input, { always: said !== 'protected', gone: (cancel) => { asking.set(id, cancel) } }).then((v) => v.allow), stopped]))
+    asking.delete(id)
+    if (allow) allowed.add(id)
     // Once, never for good: pai keeps what's always allowed.
     const pick = options.find((o) => o?.kind === (allow ? 'allow_once' : 'reject_once'))
     return { outcome: pick && !ctx.signal.aborted ? { outcome: 'selected', optionId: pick.optionId } : { outcome: 'cancelled' } }
@@ -155,7 +175,8 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
   ctx.signal.addEventListener('abort', stop, { once: true })
   if (ctx.signal.aborted) stop()
   try {
-    const { agentCapabilities } = await request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'pai', title: 'pai host', version: '1' } }) ?? {}
+    const { agentCapabilities, agentInfo } = await request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'pai', title: 'pai host', version: '1' } }) ?? {}
+    if (older(agentInfo?.version, OLDEST)) throw new Error(`Antigravity ${agentInfo.version} on this computer is too old for pai (it needs ${OLDEST.join('.')} or later): run agy update there`)
     const told = [a.instructions, helps ? PAI_GUIDE : null].filter(Boolean).join('\n\n')
     const system = agentCapabilities?._meta?.antigravity?.systemPrompt?.append === true
     const { script, socket, token } = ctx.approver
@@ -208,13 +229,22 @@ export async function antigravityTurn (ctx: TurnContext): Promise<TurnResult> {
   flush()
   if (ungated !== null) error = `Antigravity ran ${ungated} without checking with pai, so pai stopped it. Update agy and pai on this computer.`
   else if (ctx.signal.aborted) error = 'Stopped'
-  return { error, cost: null, session: lost ? null : session, lost }
+  // One made for a turn that never got to its prompt has nothing in it.
+  return { error, cost: null, session: lost || (!live && !a.session) ? null : session, lost }
 }
 
 const WHY: Record<string, string> = {
   max_tokens: 'Antigravity reached the most it can say in one turn',
   max_turn_requests: 'Antigravity reached the most steps it takes in one turn',
   refusal: 'Antigravity refused to go on'
+}
+
+// Whether a version is before `than` (one it doesn't give, or that isn't
+// a version, is).
+function older (version: unknown, than: number[]): boolean {
+  const v = (/^\d+\.\d+\.\d+/.exec(String(version))?.[0] ?? '0.0.0').split('.').map(Number)
+  const at = than.findIndex((n, i) => v[i] !== n)
+  return at >= 0 && v[at]! < than[at]!
 }
 
 // What the gate answered to this call (null: it never saw it). A
@@ -240,15 +270,13 @@ function isOwn (u: any): boolean {
 function toolOf (u: any, cwd: string): { name: string, input: Record<string, unknown> } {
   const i = typeof u?.rawInput === 'object' && u.rawInput !== null ? u.rawInput : {}
   switch (u?.name) {
-    case 'run_command':
-      return {
-        name: 'shell',
-        input: {
-          command: String(i.CommandLine ?? ''),
-          cwd: typeof i.Cwd === 'string' && i.Cwd ? i.Cwd : cwd,
-          ...(i.BypassSandbox === true || i.IsDaemon === true ? { note: [i.BypassSandbox === true && 'Runs outside Antigravity’s sandbox.', i.IsDaemon === true && 'Keeps running in the background.'].filter(Boolean).join(' ') } : {})
-        }
-      }
+    case 'run_command': {
+      const { CommandLine, Cwd, BypassSandbox, IsDaemon, WaitMsBeforeAsync, NotificationTimeoutSeconds, toolSummary, toolAction, ...rest } = i
+      const at = typeof Cwd === 'string' && Cwd ? Cwd : cwd
+      const note = [at !== cwd && `Runs in ${at}.`, BypassSandbox && 'Runs outside Antigravity’s sandbox.', IsDaemon && 'Keeps running in the background.'].filter(Boolean).join(' ')
+      // The command last: a long one is cut short, and the rest still shows.
+      return { name: 'shell', input: { ...(note ? { note } : {}), cwd: at, ...rest, command: String(CommandLine ?? '') } }
+    }
     case 'write_file':
       return { name: 'edit', input: { path: i.Path, content: i.Content, ...(i.Append === true ? { append: true } : {}) } }
     case 'edit_file':

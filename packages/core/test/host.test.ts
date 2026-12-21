@@ -430,6 +430,18 @@ describe('a host', () => {
       events = await turn('sneak')
       expect(events.at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('ran write_file without checking with pai') })
 
+      // So does one that ran without the yes the gate wanted.
+      events = await turn('deaf')
+      expect(events.at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('ran write_file without checking with pai') })
+
+      // A request it gave up on stops asking.
+      await h.updateAgent(id, { allowed: [] })
+      events = await turn('hasty')
+      const hasty = events.find((e) => e.kind === 'approval')
+      expect(hasty?.kind === 'approval' && JSON.parse(hasty.input)).toEqual({ note: 'Runs in /elsewhere.', cwd: '/elsewhere', command: 'touch x' })
+      expect(events.find((e) => e.kind === 'decided')).toMatchObject({ allow: false, gone: true })
+      expect(reply(events)).toBe('Nobody said.')
+
       // Stopping cancels the turn; the conversation stays.
       const stopped = turn('sleep')
       await new Promise((resolve) => setTimeout(resolve, 500))
@@ -448,11 +460,29 @@ describe('a host', () => {
       ;(h.agents()[0] as { session: string }).session = 'gone'
       expect((await turn('hi')).at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('next message starts a new one') })
       expect(h.agents()[0]!.session).toBeNull()
+      // A conversation that never got its first message isn't kept.
+      await h.serve('pai/host/NewChat', { agent: id })
+      await h.updateAgent(id, { model: 'nope' })
+      expect((await turn('hi')).at(-1)).toMatchObject({ ok: false, why: 'Unknown model ID: nope' })
+      expect(h.agents()[0]!.session).toBeNull()
+      await h.updateAgent(id, { model: null })
+      seq = (await h.events(0, 0)).seq
       expect((await turn('hi')).at(-1)).toMatchObject({ ok: true })
     } finally {
       await h.close()
     }
   }, 60_000)
+
+  it('won\'t run an agy too old to do what the gate says', async () => {
+    const { host: h, root } = await host({ env: { PATH: process.env.PATH, HOME: '/old' } })
+    try {
+      const a = await h.createAgent({ name: 'ag', harness: 'antigravity', cwd: root })
+      h.send(a.id, 'hi')
+      expect((await until(h, 0, (e) => e.kind === 'done')).at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('1.5.29 on this computer is too old') })
+    } finally {
+      await h.close()
+    }
+  }, 30_000)
 
   it('asks the person through pai\'s tools, whatever runs the agent, and offers next steps', async () => {
     const { host: h, root, storage } = await host()

@@ -51,7 +51,7 @@ pnpm install && pnpm build
 `pnpm add --global` needs pnpm's global bin folder on your PATH (`pnpm setup`
 does that once). Install the agents you want on the computer too: [Claude
 Code](https://docs.claude.com/en/docs/claude-code), [Codex](https://github.com/openai/codex),
-[Antigravity](https://antigravity.google/docs/cli) (`agy`),
+[Antigravity](https://antigravity.google/docs/cli) (`agy`, 1.5.30 or later),
 [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai). Each uses
 its own login.
 

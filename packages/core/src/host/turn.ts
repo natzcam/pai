@@ -58,8 +58,8 @@ export interface TurnContext {
   // Asks the person whether `tool` may run with `input`, as long as it
   // takes (a tool they always allow is allowed at once). The turn's end
   // denies what's still waiting. `always: false`: it asks every time, and
-  // can't be always allowed.
-  ask: (tool: string, input: unknown, opts?: { always?: boolean }) => Promise<Verdict>
+  // can't be always allowed. `gone` gets what withdraws the request.
+  ask: (tool: string, input: unknown, opts?: { always?: boolean, gone?: (cancel: () => void) => void }) => Promise<Verdict>
   // Asks the person a question (or a plan's go-ahead) and waits for their
   // answer (null: none, as the turn ended, or it's a turn nobody follows).
   question: (ask: Ask) => Promise<string | null>
@@ -96,7 +96,7 @@ export const ENV_KEEP = [
   'HOME', 'PATH', 'USER', 'SHELL', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ',
   'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR',
   'CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL', 'CODEX_HOME', 'OPENAI_API_KEY', 'OPENAI_BASE_URL',
-  'GEMINI_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS',
+  'GEMINI_API_KEY', 'GOOGLE_GEMINI_BASE_URL', 'AGY_ADC_AUTH', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_APPLICATION_CREDENTIALS',
   'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'https_proxy', 'http_proxy', 'no_proxy', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE', 'SSL_CERT_DIR'
 ]
 

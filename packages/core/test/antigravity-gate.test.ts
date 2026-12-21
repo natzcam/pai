@@ -15,6 +15,7 @@ describe('the gate an Antigravity agent\'s tool calls go through', () => {
     // A folder whose name a shell would trip on.
     gate = join(root, 'it\'s here', 'antigravity')
     await mkdir(join(cwd, 'src'), { recursive: true })
+    await mkdir(join(cwd, '.git'))
     await writeFile(join(cwd, 'a.txt'), 'hi')
     await writeFile(join(root, 'secret'), 'x')
     await symlink(join(root, 'secret'), join(cwd, 'link'))
@@ -35,7 +36,7 @@ describe('the gate an Antigravity agent\'s tool calls go through', () => {
 
   it('lets commands through only when they just read, in its folder', async () => {
     const fine = ['ls -la', 'cat a.txt', 'grep -rn "one two" . | head -n 5', 'ls && echo "---" && wc -l a.txt', 'cat a.txt 2>/dev/null', 'grep x a.txt 2>&1 | wc -l', 'git status', 'git diff HEAD~1 -- src', 'find . -name \'*.ts\'', 'echo a=b', 'rg -n one src', 'grep -rn --include=\'*.ts\' x .']
-    const not = ['rm a.txt', 'touch b', 'cat a.txt > b', 'cat a.txt >> b', 'ls; rm a.txt', 'ls & rm a.txt', 'ls\nrm a.txt', 'echo $(rm a.txt)', 'echo `rm a.txt`', 'echo "$(rm a.txt)"', 'cat ../secret', `cat ${join(root, 'secret')}`, 'cat ~/.ssh/id', 'cat link', 'cat dangling', 'cat *', 'find . -delete', 'find . -exec rm {} +', 'find . -name x -fprint b', 'rg --pre ./x y', 'rg --pre=./x y', 'git push', 'git', 'git -c core.pager=x log', 'git diff --output=b', 'git diff --ext-diff', 'grep -f/etc/passwd x', 'wc --files0-from=/etc/passwd', 'X=1 ls', 'ls |& cat', 'cat <(ls)', 'sort -o b a.txt', 'cat \'a', 'echo hi !!', '', 'echo # \'\nrm -rf src #\'', 'echo "a\nb"', 'ls # x', 'cat updir/../secret', 'cat src/../a.txt', 'grep -R x .', 'grep -nR x .', 'rg -L x', 'rg --follow x', 'find -L .', 'find . -follow', 'du -L', 'ls -L', 'echo /home/*', 'echo ~/x', 'ls src/*.ts', 'wc --files0-from=a.txt', 'cat file:///etc/passwd']
+    const not = ['rm a.txt', 'touch b', 'cat a.txt > b', 'cat a.txt >> b', 'ls; rm a.txt', 'ls & rm a.txt', 'ls\nrm a.txt', 'echo $(rm a.txt)', 'echo `rm a.txt`', 'echo "$(rm a.txt)"', 'cat ../secret', `cat ${join(root, 'secret')}`, 'cat ~/.ssh/id', 'cat link', 'cat dangling', 'cat *', 'find . -delete', 'find . -exec rm {} +', 'find . -name x -fprint b', 'rg --pre ./x y', 'rg --pre=./x y', 'git push', 'git', 'git -c core.pager=x log', 'git diff --output=b', 'git diff --ext-diff', 'grep -f/etc/passwd x', 'wc --files0-from=/etc/passwd', 'X=1 ls', 'ls |& cat', 'cat <(ls)', 'sort -o b a.txt', 'cat \'a', 'echo hi !!', '', 'echo # \'\nrm -rf src #\'', 'echo "a\nb"', 'ls # x', 'cat updir/../secret', 'cat src/../a.txt', 'grep -R x .', 'grep -nR x .', 'grep -rS x .', 'rg -L x', 'rg --follow x', 'find -L .', 'find . -follow', 'du -L', 'ls -L', 'echo /home/*', 'echo ~/x', 'ls src/*.ts', 'wc --files0-from=a.txt', 'cat file:///etc/passwd']
     const said = await Promise.all([...fine, ...not].map(async (c) => [c, await run('read', c)] as const))
     expect(said.filter(([, d]) => d === 'allow').map(([c]) => c)).toEqual(fine)
     expect(new Set(said.slice(fine.length).map(([, d]) => d))).toEqual(new Set(['deny']))
@@ -49,6 +50,8 @@ describe('the gate an Antigravity agent\'s tool calls go through', () => {
     await writeFile(join(cwd, 'HEAD'), 'ref: refs/heads/main')
     expect(await run('ask', 'git status')).toBe('force_ask')
     await rm(join(cwd, 'HEAD'))
+    // One in a repository's subfolder would see all of it.
+    expect(await ask('read', 'run_command', { CommandLine: 'git log -p' }, {}, join(cwd, 'src'))).toBe('deny')
   }, 60_000)
 
   it('holds edits to the mode', async () => {

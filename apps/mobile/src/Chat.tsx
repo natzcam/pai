@@ -302,7 +302,8 @@ function wanted (a: Approval): { command: boolean, text: string, cut: boolean, n
     if (typeof input?.command === 'string') return { command: true, text: input.command, cut: false, ...(typeof input.note === 'string' ? { note: input.note } : {}) }
     return { command: named, text: a.summary, cut: false }
   } catch {
-    return { command: named, text: named ? a.input : a.summary, cut: true }
+    const note = /^\{\s*"note": ("(?:[^"\\]|\\.)*")/.exec(a.input)?.[1]
+    return { command: named, text: named ? a.input : a.summary, cut: true, ...(note !== undefined ? { note: JSON.parse(note) as string } : {}) }
   }
 }
 

@@ -156,8 +156,9 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   `.agents` and the like, and to paths it can't be sure of (a `file:`
   address, a `..`) ask every time (`once` on the `approval`), even when
   the person always allows edits. Antigravity runs a call whose hook
-  failed, so the gate logs what it saw, and the turn stops at a call it
-  didn't. A permission request answered no ends Antigravity's turn there,
+  failed, so the gate logs each call with its answer, and the turn stops
+  at a call it didn't see or that ran without the yes it wanted. An agy
+  before 1.5.30, which didn't heed every hook, is refused. A permission request answered no ends Antigravity's turn there,
   so what a `read` agent may not do the gate refuses itself, with why. A local agent is always `read`.
 - **A turn** (`Send`) runs one at a time per agent. Its output becomes
   **events**: `user`, `delta` (the reply as it streams), `reply` (each
