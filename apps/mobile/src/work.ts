@@ -5,11 +5,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { pai } from './worklet'
 
-// An agent in a group or a workflow: one on a computer (`device`), or a
-// cloud agent.
-export type Member =
-  | { kind: 'host', device: string, agent: string, name: string }
-  | { kind: 'cloud', agent: string, name: string }
+// An agent in a group or a workflow: one on a computer (`device`).
+export interface Member { kind: 'host', device: string, agent: string, name: string }
 
 export interface Group { id: string, name: string, members: Member[], at: number }
 
@@ -62,9 +59,6 @@ export type WorkOp =
   | { type: 'run.cancel', id: string }
   | { type: 'ask.answer', run: string, step: number, yes: boolean, note?: string }
   | { type: 'job.cancel', job: string }
-  | { type: 'job.claim', job: string }
-  | { type: 'job.done', job: string, reply: string, files?: string[] }
-  | { type: 'job.fail', job: string, why: string }
 
 export const work = async (): Promise<Work | null> => await pai.call<Work | null>('work')
 export const messages = async (group: string, after?: number): Promise<Message[]> => await pai.call<Message[]>('messages', after === undefined ? { group } : { group, after })
@@ -78,7 +72,7 @@ export function newId (): string {
 }
 
 export function sameMember (a: Member, b: Member): boolean {
-  return a.kind === b.kind && a.agent === b.agent && (a.kind !== 'host' || (b.kind === 'host' && a.device === b.device))
+  return a.agent === b.agent && a.device === b.device
 }
 
 // The work as it changes (null until this phone has it).

@@ -17,6 +17,7 @@ import HyperDHT from 'hyperdht'
 import { Pai } from '../../core/src/node.js'
 import { joinDevice } from '../../core/src/identity.js'
 import { HOST_METHODS, HOST_PREFIX } from '../../core/src/host/methods.js'
+import { parseOp } from '../../core/src/work/state.js'
 import type { Message, Work, WorkOp } from '../../core/src/work/state.js'
 
 // What the app keeps in the OS's key store: this phone's name, its device
@@ -59,7 +60,7 @@ export interface Status {
 // it's tried once more (see #watchFirstPeer).
 const FIRST_PEER_WAIT = 30_000
 // The work ops the app may append.
-const PHONE_OPS: ReadonlyArray<WorkOp['type']> = ['group.put', 'group.remove', 'msg.post', 'flow.put', 'flow.remove', 'run.start', 'run.cancel', 'ask.answer', 'job.cancel', 'job.claim', 'job.done', 'job.fail']
+const PHONE_OPS: ReadonlyArray<WorkOp['type']> = ['group.put', 'group.remove', 'msg.post', 'flow.put', 'flow.remove', 'run.start', 'run.cancel', 'ask.answer', 'job.cancel']
 
 // How long a device has to say it hosts agents.
 const HOST_INFO_WAIT = 8000
@@ -213,9 +214,12 @@ export class PhoneNode extends EventEmitter {
     return await work.messages(group, after)
   }
 
-  // Changes the work: what the person (or the app's cloud worker) does.
+  // Changes the work: what the person does.
   async change (op: WorkOp): Promise<void> {
     if (typeof op !== 'object' || op === null || !PHONE_OPS.includes(op.type)) throw new Error('Not a change the app makes')
+    // One the work base would drop (a member or field it doesn't take)
+    // fails here, rather than seem to have been made.
+    if (parseOp({ ...op, at: Date.now() }) === null) throw new Error('That change isn’t valid')
     const work = await this.#need().workReady(10_000)
     await work.append(op as Exclude<WorkOp, { type: 'init' | 'hello' }>)
   }

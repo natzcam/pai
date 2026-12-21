@@ -1,7 +1,6 @@
-// A chat with an agent, as the app shows it: the same items whether the
-// agent runs on one of your computers (a pai host: packages/core/src/host)
-// or in Anthropic's cloud (Managed Agents: cloud.ts). Each source's events
-// fold into these.
+// A chat with an agent on one of your computers (a pai host:
+// packages/core/src/host), as the app shows it: the host's events fold
+// into these items.
 
 export type ChatItem =
   | { key: string, kind: 'user', text: string }
@@ -25,8 +24,8 @@ export interface ChatActions {
   stop (): Promise<void>
   // `message`: with a no, what to do instead.
   approve (id: string, allow: boolean, always?: boolean, message?: string): Promise<void>
-  // An answer to a question (null: this kind of agent asks none).
-  answer: ((id: string, text: string) => Promise<void>) | null
+  // An answer to a question.
+  answer: (id: string, text: string) => Promise<void>
   newChat (): Promise<void>
 }
 
@@ -110,80 +109,6 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
     }
   }
   return items
-}
-
-// ---- Managed Agents ----
-
-// The session events the app reads (the SDK's BetaManagedAgentsSessionEvent,
-// as far as it goes).
-export interface CloudEvent {
-  id: string
-  type: string
-  processed_at?: string | null
-  content?: Array<{ type: string, text?: string }>
-  name?: string
-  input?: Record<string, unknown>
-  evaluated_permission?: string
-  tool_use_id?: string
-  result?: string
-  is_error?: boolean | null
-  stop_reason?: { type: string } | null
-  error?: { message?: string } | null
-}
-
-const textOf = (content: CloudEvent['content']): string => (content ?? []).map((c) => c.type === 'text' ? c.text ?? '' : '').join('')
-
-export function cloudItems (events: CloudEvent[]): ChatItem[] {
-  const items: ChatItem[] = []
-  const answered = new Map<string, boolean>()
-  for (const e of events) if (e.type === 'user.tool_confirmation' && e.tool_use_id) answered.set(e.tool_use_id, e.result === 'allow')
-  // What nobody answered before the session moved on (stopped, ended, went
-  // idle for another reason) no longer waits.
-  const expire = (): void => {
-    items.forEach((i, at) => { if (i.kind === 'approval' && i.state === 'waiting') items[at] = { ...i, state: 'expired' } })
-  }
-  for (const e of events) {
-    if (e.type === 'user.interrupt' || e.type === 'session.error' || e.type === 'session.status_terminated' || (e.type === 'session.status_idle' && e.stop_reason?.type !== 'requires_action')) expire()
-    switch (e.type) {
-      case 'user.message': items.push({ key: e.id, kind: 'user', text: textOf(e.content) }); break
-      case 'agent.message': items.push({ key: e.id, kind: 'reply', text: textOf(e.content), live: false }); break
-      case 'agent.tool_use':
-      case 'agent.mcp_tool_use': {
-        const summary = summarize(e.input)
-        const input = JSON.stringify(e.input ?? {}, null, 2)
-        items.push({ key: `tool-${e.id}`, kind: 'tool', name: e.name ?? 'tool', summary, input, result: null })
-        if (e.evaluated_permission === 'ask') {
-          const allowed = answered.get(e.id)
-          items.push({ key: `approval-${e.id}`, kind: 'approval', id: e.id, tool: e.name ?? 'tool', summary, input, state: allowed === undefined ? 'waiting' : allowed ? 'allowed' : 'denied' })
-        }
-        break
-      }
-      case 'agent.tool_result':
-      case 'agent.mcp_tool_result': {
-        const at = items.findIndex((i) => i.key === `tool-${e.tool_use_id ?? ''}`)
-        const cur = items[at]
-        if (cur?.kind === 'tool') items[at] = { ...cur, result: { ok: e.is_error !== true, text: clip(textOf(e.content)) } }
-        break
-      }
-      case 'session.status_idle':
-        if (e.stop_reason?.type !== 'requires_action') items.push({ key: e.id, kind: 'done', ok: true, why: null, cost: null })
-        break
-      case 'session.error': items.push({ key: e.id, kind: 'done', ok: false, why: e.error?.message ?? 'The session hit an error', cost: null }); break
-      case 'session.status_terminated': items.push({ key: e.id, kind: 'note', text: 'This session has ended. Start a new chat to go on.' }); break
-    }
-  }
-  return items
-}
-
-// Whether the cloud agent is working: running, or waiting on you.
-export function cloudBusy (events: CloudEvent[]): boolean {
-  for (let i = events.length - 1; i >= 0; i--) {
-    const t = events[i]!.type
-    if (t === 'session.status_running' || t === 'session.status_rescheduled') return true
-    if (t === 'session.status_idle' || t === 'session.status_terminated' || t === 'session.error') return false
-    if (t === 'user.message') return true
-  }
-  return false
 }
 
 function summarize (input: Record<string, unknown> | undefined): string {

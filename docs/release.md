@@ -93,10 +93,10 @@ submission for review in App Store Connect with phased release.
   computer running `pai daemon`, so give the reviewer a way: a demo video,
   and a computer of yours they can pair with, or exactly what to install),
   and what the app connects to (your own computers, peer to peer; Expo
-  Push; Anthropic's API on the user's own key for cloud agents).
+  Push).
 - **Privacy forms:** Play's Data safety form and App Store Connect's privacy
   labels, from what leaves the phone (the push token to your own
-  computers, the Anthropic API key to Anthropic).
+  computers).
 
 ## One-time setup
 

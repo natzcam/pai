@@ -1,6 +1,5 @@
 // Your agents, in one place: those on your computers (each running `pai
-// daemon`: Claude Code, Codex, or a local model) and those in
-// Anthropic's cloud. From here you make one, open its chat, and change or
+// daemon`: Claude Code, Codex, or a local model). From here you make one, open its chat, and change or
 // remove it. A notification's tap opens its agent's chat here.
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -8,8 +7,6 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import * as hosts from './hosts'
 import type { AgentMode, Folders, Harness, Host, HostAgent, LocalServer } from './hosts'
 import { clearAgent, ensureNotificationPermission, giveToken, onOpen, opening } from './notifications'
-import * as cloud from './cloud'
-import type { CloudAgent } from './cloud'
 import { Chat } from './Chat'
 import { EditGroup, GroupChat } from './Group'
 import { EditFlow, FlowView, RunView } from './Flow'
@@ -21,9 +18,7 @@ import type { IconName } from './ui'
 type Screen =
   | { at: 'list' }
   | { at: 'host-chat', host: Host, agent: HostAgent }
-  | { at: 'cloud-chat', agent: CloudAgent }
   | { at: 'new' }
-  | { at: 'settings' }
   | { at: 'group', id: string }
   | { at: 'edit-group', id: string | null }
   | { at: 'flow', id: string }
@@ -68,9 +63,7 @@ export function Agents ({ status, statusDot, onNested }: { status: string, statu
     return () => { alive.current = false; off() }
   }, [])
   if (screen.at === 'host-chat') return <HostChat host={screen.host} agent={screen.agent} onBack={back} />
-  if (screen.at === 'cloud-chat') return <CloudChat agent={screen.agent} onBack={back} />
   if (screen.at === 'new') return <NewAgent onDone={back} />
-  if (screen.at === 'settings') return <CloudSettings onDone={back} />
   return <WorkScreens screen={screen} open={setScreen} back={back} status={status} statusDot={statusDot} />
 }
 
@@ -105,12 +98,12 @@ function WorkScreens ({ screen, open, back, status, statusDot }: { screen: Scree
   return <AgentList open={open} status={status} statusDot={statusDot} work={work} />
 }
 
-// What the inbox lists: an agent on a computer or in the cloud, a group,
+// What the inbox lists: an agent on a computer, a group,
 // or a workflow, and where it stands.
 interface Entry {
   key: string
   name: string
-  // What it is, and where: "Claude · natz", "Cloud", "Group".
+  // What it is, and where: "Claude · natz", "Group".
   tag: string
   // Its latest message, or what it is.
   detail: string
@@ -123,19 +116,17 @@ interface Entry {
 
 const HARNESS_LABEL: Record<Harness, string> = { claude: 'Claude', codex: 'Codex', local: 'Local' }
 
-// Every agent in one list, whichever computer or cloud it's on, sorted by
+// Every agent in one list, whichever computer it's on, sorted by
 // what needs you: then what's working, then the rest, latest first.
 function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => void, status: string, statusDot: ReactNode, work: Work | null }): ReactNode {
   const t = useTheme()
   const [found, setFound] = useState<Array<{ host: Host, agents: HostAgent[] | null, error: string | null }> | null>(null)
-  const [inCloud, setInCloud] = useState<CloudAgent[]>([])
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  // 'all', a computer's device key, 'cloud' or 'groups'.
+  // 'all', a computer's device key, or 'groups'.
   const [filter, setFilter] = useState('all')
 
   const load = useCallback(async () => {
-    setInCloud(await cloud.cloudAgents().catch(() => []))
     try {
       const list = await hosts.hosts()
       for (const h of list) giveToken(h.device)
@@ -171,7 +162,6 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
       source: host.device,
       open: () => { open({ at: 'host-chat', host, agent: a }) }
     }))),
-    ...inCloud.map((a): Entry => ({ key: `cloud-${a.id}`, name: a.name, tag: 'Cloud', detail: `${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`, state: 'idle', at: 0, icon: 'cloud-outline', source: 'cloud', open: () => { open({ at: 'cloud-chat', agent: a }) } })),
     ...(work?.groups ?? []).map((g): Entry => ({ key: `group-${g.id}`, name: g.name, tag: 'Group', detail: g.members.map((m) => m.name).join(', '), state: work?.jobs.some((j) => j.group?.id === g.id) === true ? 'working' : 'idle', at: 0, icon: 'chatbubbles-outline', source: 'groups', open: () => { open({ at: 'group', id: g.id }) } })),
     ...(work?.flows ?? []).map((f): Entry => {
       const runs = work?.runs.filter((r) => r.flow === f.id) ?? []
@@ -181,7 +171,6 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
   const filters = [
     { key: 'all', label: 'All' },
     ...(found ?? []).map(({ host }) => ({ key: host.device, label: hostName(host) })),
-    ...(inCloud.length > 0 ? [{ key: 'cloud', label: 'Cloud' }] : []),
     ...((work?.groups.length ?? 0) + (work?.flows.length ?? 0) > 0 ? [{ key: 'groups', label: 'Groups' }] : [])
   ]
   // A filter whose agents are all gone shows everything again.
@@ -201,7 +190,7 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
 
   return (
     <View style={{ flex: 1 }}>
-    <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='settings-outline' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} /><IconButton icon='add' label='New agent, group or workflow' fill={t.accent} onPress={make} /></>} />
+    <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='add' label='New agent, group or workflow' fill={t.accent} onPress={make} /></>} />
     {filters.length > 2 && (
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.filters}>
         {filters.map((f) => <Choice key={f.key} label={f.label} selected={active === f.key} onPress={() => { setFilter(f.key) }} />)}
@@ -221,7 +210,7 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
           </Card>
         </Section>
       )}
-      {found !== null && entries.length === 0 && <Empty>No agents yet. Tap + to make one on a computer or in the cloud, or a group or workflow of them.</Empty>}
+      {found !== null && entries.length === 0 && <Empty>No agents yet. Tap + to make one on a computer, or a group or workflow of them.</Empty>}
 
       {needs.length > 0 && <Section title='Needs you' count={needs.length}><List>{needs.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
       {working.length > 0 && <Section title='Working' count={working.length}><List>{working.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
@@ -283,16 +272,10 @@ function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBa
   return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} onRemove={remove} {...(uses !== undefined ? { uses } : {})} {...(local ? {} : { diff, canAlways: true, resume })} canSayWhy={agent.harness === 'claude'} />
 }
 
-function CloudChat ({ agent, onBack }: { agent: CloudAgent, onBack: () => void }): ReactNode {
-  const chat = cloud.useCloudChat(agent)
-  return <Chat title={agent.name} subtitle={`cloud · ${agent.model}`} {...chat} onBack={onBack} />
-}
-
-// A new agent: on one of your computers (in a folder you pick there), or
-// in the cloud.
+// A new agent: on one of your computers (in a folder you pick there).
 function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
   const t = useTheme()
-  const [where, setWhere] = useState<Host | 'cloud' | null>(null)
+  const [where, setWhere] = useState<Host | null>(null)
   const [harness, setHarness] = useState<Harness>('claude')
   const [server, setServer] = useState<string | null>(null)
   const [list, setList] = useState<Host[] | null>(null)
@@ -301,7 +284,6 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
   const [instructions, setInstructions] = useState('')
   const [mode, setMode] = useState<AgentMode>('ask')
   const [cwd, setCwd] = useState<string | null>(null)
-  const [repo, setRepo] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -311,14 +293,12 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
     setBusy(true)
     setError(null)
     try {
-      if (where === 'cloud') {
-        await cloud.createCloudAgent({ name: name.trim(), model: model.trim() || cloud.DEFAULT_MODEL, mode, instructions: instructions.trim() || null, repo: repo.trim() || null })
-      } else if (where !== null && harness === 'local' && server !== null) {
+      if (where !== null && harness === 'local' && server !== null) {
         await hosts.createAgent(where.device, { name: name.trim(), harness, url: server, model: model.trim(), mode: 'read', ...(instructions.trim() ? { instructions: instructions.trim() } : {}) })
       } else if (where !== null && cwd !== null) {
         await hosts.createAgent(where.device, { name: name.trim(), harness, cwd, mode, ...(model.trim() ? { model: model.trim() } : {}), ...(instructions.trim() ? { instructions: instructions.trim() } : {}) })
       }
-      if (where !== 'cloud') void ensureNotificationPermission()
+      void ensureNotificationPermission()
       onDone()
     } catch (err) {
       setError((err as Error).message)
@@ -334,12 +314,11 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
       <Section title='Where it runs'>
         {list === null && <Small>Looking for your computers…</Small>}
         <Row>
-          {list?.map((h) => <Choice key={h.device} icon='desktop-outline' selected={where !== 'cloud' && where?.device === h.device} label={h.info.name || h.name || 'computer'} onPress={() => { setWhere(h); setCwd(null); setServer(null) }} />)}
-          <Choice icon='cloud-outline' selected={where === 'cloud'} label='Cloud' onPress={() => { setWhere('cloud') }} />
+          {list?.map((h) => <Choice key={h.device} icon='desktop-outline' selected={where?.device === h.device} label={h.info.name || h.name || 'computer'} onPress={() => { setWhere(h); setCwd(null); setServer(null) }} />)}
         </Row>
       </Section>
 
-      {where !== null && where !== 'cloud' && (
+      {where !== null && (
         <Section title='What runs it'>
           <List>
             {HARNESSES.filter((h) => where.info.harnesses.some((x) => x.name === h.harness)).map((h) => (
@@ -350,20 +329,17 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
         </Section>
       )}
 
-      {where !== null && where !== 'cloud' && harness !== 'local' && <FolderPicker key={where.device} host={where} picked={cwd} onPick={setCwd} />}
-      {where !== null && where !== 'cloud' && harness === 'local' && <LocalPicker key={where.device} host={where} server={server} model={model} onPick={(url, m) => { setServer(url); setModel(m) }} />}
+      {where !== null && harness !== 'local' && <FolderPicker key={where.device} host={where} picked={cwd} onPick={setCwd} />}
+      {where !== null && harness === 'local' && <LocalPicker key={where.device} host={where} server={server} model={model} onPick={(url, m) => { setServer(url); setModel(m) }} />}
 
       {where !== null && (
         <>
           <Section title='The agent'>
             <Field value={name} onChangeText={setName} placeholder='Name (say, coder)' accessibilityLabel='Agent name' autoCapitalize='none' />
-            {(where === 'cloud' || harness !== 'local') && <Field value={model} onChangeText={setModel} placeholder={where === 'cloud' ? `Model (default ${cloud.DEFAULT_MODEL})` : harness === 'codex' ? 'Model (default: Codex’s own)' : 'Model (default: Claude Code’s own)'} accessibilityLabel='Model' autoCapitalize='none' autoCorrect={false} />}
+            {harness !== 'local' && <Field value={model} onChangeText={setModel} placeholder={harness === 'codex' ? 'Model (default: Codex’s own)' : 'Model (default: Claude Code’s own)'} accessibilityLabel='Model' autoCapitalize='none' autoCorrect={false} />}
             <Field value={instructions} onChangeText={setInstructions} placeholder='Instructions, said at the start of each chat (optional)' accessibilityLabel='Instructions' multiline />
-            {where === 'cloud' && (
-              <Field value={repo} onChangeText={setRepo} placeholder='GitHub repo to work on (https://github.com/you/repo, optional)' accessibilityLabel='Repository' autoCapitalize='none' autoCorrect={false} />
-            )}
           </Section>
-          {(where === 'cloud' || harness !== 'local') && <Section title='What it may do on its own'>
+          {harness !== 'local' && <Section title='What it may do on its own'>
             <List>
               {MODES.map((m) => (
                 <ListRow key={m.mode} title={m.label} detail={m.about} selected={mode === m.mode} onPress={() => { setMode(m.mode) }} />
@@ -372,7 +348,7 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
           </Section>}
           {error !== null && <Note color={t.danger}>{error}</Note>}
           <View style={{ marginTop: space.xl }}>
-            <Button label='Make the agent' busy={busy} disabled={name.trim() === '' || (where !== 'cloud' && (harness === 'local' ? server === null || model.trim() === '' : cwd === null))} onPress={() => { void make() }} />
+            <Button label='Make the agent' busy={busy} disabled={name.trim() === '' || (harness === 'local' ? server === null || model.trim() === '' : cwd === null)} onPress={() => { void make() }} />
           </View>
         </>
       )}
@@ -467,77 +443,6 @@ function LocalPicker ({ host, server, model, onPick }: { host: Host, server: str
       <Row><Button kind='plain' icon='search' label='Look there' grow={false} disabled={url.trim() === ''} onPress={() => { look(url.trim()) }} /></Row>
       {error !== null && <Note color={t.danger}>{error}</Note>}
     </Section>
-  )
-}
-
-// The keys a cloud agent needs: your Anthropic API key, and a GitHub token
-// for agents that mount a repo. Both stay in this phone's key store.
-function CloudSettings ({ onDone }: { onDone: () => void }): ReactNode {
-  const t = useTheme()
-  const [key, setKey] = useState('')
-  const [github, setGithub] = useState('')
-  const [has, setHas] = useState<{ key: boolean, github: boolean } | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const check = (): void => { Promise.all([cloud.apiKey(), cloud.githubToken()]).then(([k, g]) => { setHas({ key: k !== null, github: g !== null }) }, () => {}) }
-  useEffect(check, [])
-  const keep = async (fn: () => Promise<void>): Promise<void> => {
-    try {
-      await fn()
-      setKey('')
-      setGithub('')
-      check()
-    } catch (err) {
-      setError((err as Error).message)
-    }
-  }
-  return (
-    <KeyboardScreen>
-    <Header title='Cloud settings' onBack={onDone} />
-    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
-      <Section title='Anthropic API key'>
-        <Small>Cloud agents run on Claude Managed Agents and bill to this key: tokens, plus the time a session runs. It stays in this phone’s key store and goes only to Anthropic.</Small>
-        <Small>{has === null ? '' : has.key ? 'A key is saved.' : 'No key saved.'}</Small>
-        <Field value={key} onChangeText={setKey} placeholder='sk-ant-…' secureTextEntry autoCapitalize='none' autoCorrect={false} accessibilityLabel='API key' />
-        <Row>
-          <Button label='Save key' disabled={key.trim() === ''} onPress={() => { void keep(async () => { await cloud.setApiKey(key) }) }} />
-          {has?.key === true && <Button kind='danger' label='Remove' onPress={() => { void keep(async () => { await cloud.setApiKey(null) }) }} />}
-        </Row>
-      </Section>
-      <Section title='GitHub token'>
-        <Small>For cloud agents that work on a repo: it lets their container clone it (and push, if the token may).</Small>
-        <Small>{has === null ? '' : has.github ? 'A token is saved.' : 'No token saved.'}</Small>
-        <Field value={github} onChangeText={setGithub} placeholder='github_pat_…' secureTextEntry autoCapitalize='none' autoCorrect={false} accessibilityLabel='GitHub token' />
-        <Row>
-          <Button label='Save token' disabled={github.trim() === ''} onPress={() => { void keep(async () => { await cloud.setGithubToken(github) }) }} />
-          {has?.github === true && <Button kind='danger' label='Remove' onPress={() => { void keep(async () => { await cloud.setGithubToken(null) }) }} />}
-        </Row>
-      </Section>
-      <Section title='Cloud agents'>
-        <ForgetCloud />
-      </Section>
-      {error !== null && <Note color={t.danger}>{error}</Note>}
-    </ScrollView>
-    </KeyboardScreen>
-  )
-}
-
-function ForgetCloud (): ReactNode {
-  const [list, setList] = useState<CloudAgent[]>([])
-  const load = (): void => { cloud.cloudAgents().then(setList, () => {}) }
-  useEffect(load, [])
-  const t = useTheme()
-  if (list.length === 0) return <Empty>None.</Empty>
-  return (
-    <List>
-      {list.map((a) => (
-        <ListRow key={a.id} icon='cloud-outline' title={a.name} label={`Forget ${a.name}`} right={<Small color={t.danger}>Forget</Small>} onPress={() => {
-          Alert.alert(`Forget ${a.name}?`, 'This phone stops listing it. Its sessions stay in your Anthropic Console.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Forget', style: 'destructive', onPress: () => { cloud.forgetCloudAgent(a.id).then(load, () => {}) } }
-          ])
-        }} />
-      ))}
-    </List>
   )
 }
 

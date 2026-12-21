@@ -7,8 +7,7 @@ app you start agents there: Claude Code or Codex in a folder you pick, or a
 local model (Ollama, LM Studio). Chat with them, watch each tool call, say
 yes or no to what they ask permission for, and read what they changed.
 When one needs you while the app is closed, your phone gets a
-notification. With no computer on, a cloud agent runs in Anthropic's cloud
-on your API key, in the same app.
+notification.
 
 The vendors' own apps drive their own agent. pai drives all of yours in one
 place, on your own machines: Claude Code, Codex and local models, each with
@@ -31,12 +30,10 @@ flowchart LR
   phone["Phone<br/>the pai app"]
   laptop["Laptop<br/>pai daemon: Claude Code, Codex"]
   desk["Desktop<br/>pai daemon: Ollama"]
-  cloud["Claude Managed Agents<br/>(your API key)"]
   expo["Expo Push"]
 
   phone <-->|"Holepunch, your identity"| laptop
   phone <-->|"Holepunch, your identity"| desk
-  phone -->|HTTPS| cloud
   laptop -.->|"needs your yes"| expo -.-> phone
 ```
 
@@ -96,7 +93,7 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    allow <tool> for this agent". Stop ends the turn, New chat starts fresh,
    and Changes shows git's diff of its folder.
 7. **Groups:** a group chat with several of your agents, on any of your
-   computers or in the cloud. @mention an agent to ask it; it answers in
+   computers. @mention an agent to ask it; it answers in
    the thread, and can @mention another to hand the work on.
 8. **Workflows:** your agents in a chain. Each step is an agent with a
    prompt, a review that sends an earlier step back until it approves, or

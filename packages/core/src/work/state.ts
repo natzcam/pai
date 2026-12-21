@@ -4,8 +4,7 @@
 // a pure `apply`, and the rules are the coordinator: when you post a
 // message, or a job's result lands, they work out what runs next and post
 // it as a job, so every replica agrees and no device has to stay up to
-// drive anything. The device that hosts a job's agent runs it (a
-// computer's agent on that computer, a cloud agent on a phone) and posts
+// drive anything. The computer that hosts a job's agent runs it and posts
 // its result (work/worker.ts).
 //
 // Its writers are the identity's devices: the base's creator, and each
@@ -20,11 +19,9 @@ import type { ApplyNode, Host, View } from '../util/replica.js'
 // ---- shapes ----
 
 // An agent that can be in a group or a workflow: one a computer's host
-// keeps (`device` is that computer, `agent` its id there), or a cloud
-// agent the phones keep. `name` is how @mentions and messages name it.
-export type Member =
-  | { kind: 'host', device: string, agent: string, name: string }
-  | { kind: 'cloud', agent: string, name: string }
+// keeps (`device` is that computer, `agent` its id there). `name` is how
+// @mentions and messages name it.
+export interface Member { kind: 'host', device: string, agent: string, name: string }
 
 export interface Group {
   id: string
@@ -173,9 +170,6 @@ export const MAX_DIFF = 100_000
 export const MAX_FILES = 200
 // The thread a group job carries, at most.
 export const MAX_THREAD = 20_000
-// A cloud job's claim lapses this long after it was made, if it hasn't
-// ended: another phone may take it.
-export const LEASE = 10 * 60_000
 // A job's id: hex characters.
 const JOB_ID = 24
 
@@ -309,11 +303,7 @@ async function applyOp (op: Op, writer: string, view: View, host: Host, bootstra
     }
     case 'job.claim': {
       const job = await get<Job>(view, `job/${op.job}`)
-      if (job === null) return
-      const mine = job.agent.kind === 'host' ? job.agent.device === device : true
-      if (!mine) return
-      const lapsed = job.state === 'claimed' && job.agent.kind === 'cloud' && job.claim !== null && op.at >= job.claim.at + LEASE
-      if (job.state !== 'open' && !lapsed) return
+      if (job === null || job.agent.device !== device || job.state !== 'open') return
       job.state = 'claimed'
       job.claim = { device, at: op.at }
       job.updated = op.at
@@ -616,7 +606,7 @@ export async function readMessages (view: View, group: string, after?: number, l
 // ---- helpers ----
 
 export function sameMember (a: Member, b: Member): boolean {
-  return a.kind === b.kind && a.agent === b.agent && (a.kind !== 'host' || (b.kind === 'host' && a.device === b.device))
+  return a.agent === b.agent && a.device === b.device
 }
 
 async function deviceOf (view: View, writer: string): Promise<string | null> {
@@ -657,8 +647,7 @@ export function isMember (v: unknown): v is Member {
   if (typeof v !== 'object' || v === null) return false
   const m = v as Record<string, unknown>
   if (!isName(m.name) || !isText(m.agent, 64) || m.agent === '') return false
-  if (m.kind === 'host') return isId(m.device)
-  return m.kind === 'cloud'
+  return m.kind === 'host' && isId(m.device)
 }
 
 function isStep (v: unknown, i: number): v is Step {

@@ -1,14 +1,12 @@
 // A group chat: you and some of your agents in one thread. An agent
 // answers only when it's @mentioned, and agents can mention each other to
 // hand something on (a few times per message of yours). Each answer runs
-// on the computer that hosts the agent (or, for a cloud agent, on this
-// phone while the app is open).
+// on the computer that hosts the agent.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
 import * as hosts from './hosts'
-import * as cloud from './cloud'
 import { change, newId, sameMember, useMessages } from './work'
 import type { Group, Job, Member, Message } from './work'
 import { Body, Button, Chip, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Section, Small, radius, space, type, useTheme } from './ui'
@@ -89,7 +87,7 @@ function Said ({ msg }: { msg: Message }): ReactNode {
 }
 
 // Every agent that can be in a group or a workflow: those on the
-// computers connected now, and the cloud agents this phone keeps.
+// computers connected now.
 export function useMembers (): { members: Member[] | null, where: Map<string, string> } {
   const [members, setMembers] = useState<Member[] | null>(null)
   const [where, setWhere] = useState(new Map<string, string>())
@@ -104,10 +102,6 @@ export function useMembers (): { members: Member[] | null, where: Map<string, st
           places.set(`${h.device}:${a.id}`, h.info.name || h.name || 'computer')
         }
       }
-      for (const a of await cloud.cloudAgents().catch(() => [])) {
-        found.push({ kind: 'cloud', agent: a.id, name: a.name })
-        places.set(`cloud:${a.id}`, 'cloud')
-      }
       if (alive) {
         setMembers(found)
         setWhere(places)
@@ -118,7 +112,7 @@ export function useMembers (): { members: Member[] | null, where: Map<string, st
   return { members, where }
 }
 
-export const placeOf = (where: Map<string, string>, m: Member): string => where.get(m.kind === 'host' ? `${m.device}:${m.agent}` : `cloud:${m.agent}`) ?? (m.kind === 'cloud' ? 'cloud' : 'a computer not connected now')
+export const placeOf = (where: Map<string, string>, m: Member): string => where.get(`${m.device}:${m.agent}`) ?? 'a computer not connected now'
 
 // Makes a group, or changes or removes one.
 export function EditGroup ({ group, onDone }: { group: Group | null, onDone: (removed?: boolean) => void }): ReactNode {
@@ -158,7 +152,7 @@ export function EditGroup ({ group, onDone }: { group: Group | null, onDone: (re
           {members === null && <Small>Looking for your agents…</Small>}
           {members !== null && all.length === 0 && <Empty>No agents yet: make one first.</Empty>}
           <List>
-            {all.map((m) => <ListRow key={`${m.kind}:${m.kind === 'host' ? m.device : ''}:${m.agent}`} title={m.name} detail={placeOf(where, m)} icon={m.kind === 'cloud' ? 'cloud-outline' : 'sparkles-outline'} selected={picked.some((p) => sameMember(p, m))} onPress={() => { toggle(m) }} />)}
+            {all.map((m) => <ListRow key={`${m.device}:${m.agent}`} title={m.name} detail={placeOf(where, m)} icon='sparkles-outline' selected={picked.some((p) => sameMember(p, m))} onPress={() => { toggle(m) }} />)}
           </List>
           {clash !== undefined && <Note color={t.warn}>Two agents are named {clash}: a mention can only reach one of them. Rename one first.</Note>}
         </Section>

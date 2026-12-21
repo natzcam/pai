@@ -58,7 +58,7 @@ export class Worker {
       void this.#tell(work, run.id, run.step).catch(() => {}).finally(() => { this.#telling.delete(run.id) })
     }
     for (const job of work.state.jobs) {
-      if (job.agent.kind !== 'host' || job.agent.device !== this.#opts.device || this.#running.has(job.id) || this.#finishing.has(job.id)) continue
+      if (job.agent.device !== this.#opts.device || this.#running.has(job.id) || this.#finishing.has(job.id)) continue
       if (job.state === 'claimed' && job.claim?.device === this.#opts.device) {
         // Claimed here, but not running: this computer stopped while it
         // ran. Sending it again could do its work twice.

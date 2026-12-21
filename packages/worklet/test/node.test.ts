@@ -83,13 +83,15 @@ describe('PhoneNode', () => {
     phone.on('work', () => { told++ })
     await waitFor(() => phone.work() !== null, 30_000, 'the work base')
     const group = '0123456789abcdef'
-    await phone.change({ type: 'group.put', group: { id: group, name: 'team', members: [{ kind: 'cloud', agent: 'c1', name: 'helper' }] } })
+    await phone.change({ type: 'group.put', group: { id: group, name: 'team', members: [{ kind: 'host', device: 'c'.repeat(64), agent: 'c1', name: 'helper' }] } })
     await phone.change({ type: 'msg.post', group, text: 'hello @helper' })
     expect(phone.work()).toMatchObject({ groups: [{ id: group, name: 'team' }], jobs: [{ agent: { name: 'helper' }, state: 'open' }] })
     expect(await phone.messages(group)).toMatchObject([{ n: 1, from: null, text: 'hello @helper' }])
     expect(told).toBeGreaterThan(0)
     // The computer has it too.
     await waitFor(() => pai.work?.state.groups.length === 1, 20_000, 'the group on the computer')
+    // One the work base would drop fails, rather than seem made.
+    await expect(phone.change({ type: 'group.put', group: { id: group, name: 'team', members: [{ kind: 'cloud', agent: 'c1', name: 'helper' }] } } as never)).rejects.toThrow(/isn’t valid/)
     // Writers' own ops aren't the app's to make.
     await expect(phone.change({ type: 'writer.add', writer: 'a'.repeat(64), device: 'b'.repeat(64) } as never)).rejects.toThrow(/Not a change/)
   }, 90_000)

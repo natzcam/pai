@@ -22,7 +22,6 @@
     "e2e:agents": "node scripts/e2e-agents.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.14.0",
     "@expo/vector-icons": "^15.1.1",
     "b4a": "^1.9.0",
     "expo": "~58.0.22",

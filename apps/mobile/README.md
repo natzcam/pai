@@ -1,7 +1,7 @@
 # pai on the phone
 
 Where you run your agents: Claude Code and Codex agents and local models
-on your computers, and cloud agents in Anthropic's cloud, each a chat
+on your computers, each a chat
 where you see every tool call, answer what it asks permission for, and
 read what it changed. The phone is another device of your identity
 (`pai device invite`, then the code in the app), so it acts as you, with
@@ -15,7 +15,7 @@ it over the worklet's IPC.
 | Folder | What it is |
 | --- | --- |
 | `packages/worklet` | pai's core for Bare (`@pai/worklet`). `src/node.ts` is the phone's pai (`PhoneNode`: join, find your computers, call their hosts, leave); `src/ipc.ts` serves it as newline-delimited JSON; `src/worklet.ts` is the entry. `scripts/build.mjs` bundles pai's source with its few Node built-ins mapped to Bare's (`node:crypto` to `src/shims/crypto.ts`, on sodium; `node:fs/promises` to bare-fs, with `src/shims/fs-promises.ts` making exclusive writes exclusive) and every package left external, so Bare resolves each package's own Bare build. |
-| `apps/mobile` | The Expo app (`@pai/mobile`): `src/worklet.ts` starts the worklet and calls it; `src/hosts.ts` reaches your hosts through it, `src/cloud.ts` drives Claude Managed Agents, and `src/chat.ts` folds either one's events into one chat; `src/notifications.ts` gets this phone's push token to your computers and opens a tapped notification's chat; `src/App.tsx`, `Agents.tsx`, `Chat.tsx`, `Join.tsx`, `Device.tsx` are the screens. `scripts/pack-worklet.mjs` packs the worklet per platform with bare-pack; `scripts/link-addons.mjs` builds its native addons into react-native-bare-kit. |
+| `apps/mobile` | The Expo app (`@pai/mobile`): `src/worklet.ts` starts the worklet and calls it; `src/hosts.ts` reaches your hosts through it, and `src/chat.ts` folds a host's events into a chat; `src/notifications.ts` gets this phone's push token to your computers and opens a tapped notification's chat; `src/App.tsx`, `Agents.tsx`, `Chat.tsx`, `Join.tsx`, `Device.tsx` are the screens. `scripts/pack-worklet.mjs` packs the worklet per platform with bare-pack; `scripts/link-addons.mjs` builds its native addons into react-native-bare-kit. |
 
 ## Using it
 
@@ -40,16 +40,7 @@ it over the worklet's IPC.
    chat, through Expo Push; tapping it opens the chat. It names the agent,
    the computer and the tool, never what it said or wants to run, and only
    your own devices get this phone's push token.
-5. **Cloud agents** run on Claude Managed Agents: Anthropic runs the agent
-   and a container for its tools, billed to your API key (tokens, plus the
-   time a session runs). Add the key in Agents → Cloud settings (and a
-   GitHub token for an agent that works on a repo, mounted at
-   `/workspace/repo`). The phone calls the API itself; the key stays in the
-   OS's key store. Ask me holds every tool call but reading for your yes
-   (`always_ask`), Edits are fine lets the server run what's safe and hold
-   the rest (`auto`), Read only can only read. The app keeps each agent's
-   current session; New chat starts another.
-6. **This phone:** which device it is, your other devices, the lock, and
+5. **This phone:** which device it is, your other devices, the lock, and
    leaving.
 
 The app acts as you, so:

@@ -73,9 +73,10 @@ describe('group chats and workflows', () => {
   const id = (): string => Math.random().toString(16).slice(2).padEnd(16, '0').slice(0, 16)
 
   it('reads mentions and verdicts', () => {
-    const a: Member = { kind: 'cloud', agent: 'a', name: 'Code' }
-    const b: Member = { kind: 'cloud', agent: 'b', name: 'Code Review' }
-    const c: Member = { kind: 'cloud', agent: 'c', name: 'ops' }
+    const D = 'd'.repeat(64)
+    const a: Member = { kind: 'host', device: D, agent: 'a', name: 'Code' }
+    const b: Member = { kind: 'host', device: D, agent: 'b', name: 'Code Review' }
+    const c: Member = { kind: 'host', device: D, agent: 'c', name: 'ops' }
     expect(mentioned('@code review this, then @Code fix it', [a, b, c])).toEqual([b, a])
     expect(mentioned('mail me at x@ops.com or @opsy', [a, b, c])).toEqual([])
     expect(mentioned('@ops, @ops!', [a, b, c])).toEqual([c])

@@ -1,8 +1,8 @@
 # pai design
 
 pai lets a person run their coding agents from their phone. The agents
-run on the person's own computers (Claude Code, Codex, local models), or
-in Anthropic's cloud; the phone starts them, chats with them, approves what
+run on the person's own computers (Claude Code, Codex, local models); the
+phone starts them, chats with them, approves what
 they do and reads what they changed. Phone and computers are devices of
 one identity, and talk directly, peer to peer, over Holepunch.
 
@@ -232,9 +232,8 @@ never touches the devices base, which decides who's in.
   A job's id is a hash of the op that made it (its writer, its place in
   that writer's log, and which of the op's jobs it is), so reordering
   concurrent ops from different devices can't give it another's.
-- **Members** are agents: `{host: device, agent}` for one a computer
-  keeps, `{cloud: agent}` for a cloud agent the phones keep, each with the
-  name mentions use.
+- **Members** are agents: `{host: device, agent}`, one a computer keeps,
+  with the name mentions use.
 - **A group** has members and messages. `msg.post` puts your message in
   the thread and posts a job for each member it @mentions (`@` and the
   name, any case, not inside a word or an address). An agent's reply
@@ -261,12 +260,8 @@ never touches the devices base, which decides who's in.
   folder's git diff before and after for what the turn changed;
   approvals in it reach the phone like any, but its end isn't pushed
   (its group or run shows it). A job claimed here that isn't running
-  (the computer stopped mid-turn) fails rather than run twice. A cloud
-  agent's job runs on a
-  phone that keeps the agent, while the app is open
-  (`apps/mobile/src/cloud-worker.ts`); its claim lapses after 10 minutes
-  without a result, so another phone may take it; one claimed there when
-  the app closed fails. A job stopped elsewhere stops where it runs.
+  (the computer stopped mid-turn) fails rather than run twice. A job
+  stopped elsewhere stops where it runs.
 - **Notifications:** when a run waits on an `ask` step, the computers
   that see it append `run.told`; the first one applied pushes "<workflow>
   needs your OK", so the person hears once.
@@ -303,9 +298,6 @@ OS's key store, handed over at start; its store lives in the app's
 storage. The worklet is suspended with the app, and the swarm winds down
 and comes back with it.
 
-- **Cloud agents** don't involve a computer: the phone drives Claude
-  Managed Agents with the person's API key (`apps/mobile/src/cloud.ts`),
-  with the same chat, and approvals as `user.tool_confirmation`.
 - **Notifications** (`apps/mobile/src/notifications.ts`): permission is
   asked once, the first time it matters (making an agent, or sending one a
   message), with a line on why first; the token goes to each computer as
@@ -343,9 +335,6 @@ packages/config/        the shared tsconfig
 ## Limits
 
 One session per agent, shared by its 1:1 chat and its groups and
-workflows; a workflow is a chain (no branches or parallel steps); a cloud
-agent's group or workflow turns run only while a phone that keeps it has
-the app open; a cloud agent sends no notifications (the phone polls
-its session only while the app is open); a Codex agent's cost isn't
+workflows; a workflow is a chain (no branches or parallel steps); a Codex agent's cost isn't
 known; a local agent has no tools; a computer must be on and running
 `pai daemon` for its agents to run.

@@ -21,11 +21,11 @@ export interface ChatProps {
   error: string | null
   actions: ChatActions
   onBack: () => void
-  // Only an agent on a pai host can show what it changed.
+  // What the agent changed in its folder (a local model has none).
   diff?: () => Promise<Diff>
-  // "Always allow" is a host agent's (a cloud agent's policy is set when it's made).
+  // Whether "Always allow" is offered.
   canAlways?: boolean
-  // Removes the agent (a host agent's), after asking, and while it isn't
+  // Removes the agent, after asking, and while it isn't
   // working; `uses` says what else has it (groups, workflows).
   onRemove?: () => Promise<void>
   uses?: string
@@ -83,7 +83,6 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
   working.current = busy
   const waiting = items.filter((i): i is Approval => i.kind === 'approval' && i.state === 'waiting')
   const asking = items.filter((i): i is Question => i.kind === 'question' && i.state === 'waiting')
-  const answer = actions.answer
   const next = suggested(items, busy)
 
   useEffect(() => { scroll.current?.scrollToEnd({ animated: true }) }, [items.length])
@@ -160,8 +159,8 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
       </ScrollView>
       {waiting.length > 0
         ? <Ask key={waiting[0]!.id} approval={waiting[0]!} more={waiting.length - 1} canAlways={canAlways === true} canSayWhy={canSayWhy === true} onStop={() => { void act(actions.stop) }} onAnswer={async (allow, always, message) => { await act(async () => { await actions.approve(waiting[0]!.id, allow, always, message) }) }} />
-        : asking.length > 0 && answer !== null
-          ? <Asking key={asking[0]!.id} question={asking[0]!} title={title} onStop={() => { void act(actions.stop) }} onAnswer={async (said) => { await act(async () => { await answer(asking[0]!.id, said) }) }} />
+        : asking.length > 0
+          ? <Asking key={asking[0]!.id} question={asking[0]!} title={title} onStop={() => { void act(actions.stop) }} onAnswer={async (said) => { await act(async () => { await actions.answer(asking[0]!.id, said) }) }} />
           : (
           <View>
           {next.length > 0 && (

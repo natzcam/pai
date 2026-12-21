@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native'
-import { cloudBusy, cloudItems, hostItems } from '../src/chat'
+import { hostItems } from '../src/chat'
 import type { ChatActions, HostEvent } from '../src/chat'
 import { Chat } from '../src/Chat'
 
@@ -30,40 +30,12 @@ describe('chat items', () => {
     // One nobody answered went with its turn.
     expect(hostItems([ev(1, { kind: 'approval', approvalId: 'p2', tool: 'Bash', summary: 'x', input: '{}' }), ev(2, { kind: 'done', ok: false, why: 'Stopped', cost: null })])[0]).toMatchObject({ state: 'expired' })
   })
-
-  it('folds a Managed Agents session\'s events', () => {
-    const events = [
-      { id: 'e1', type: 'user.message', content: [{ type: 'text', text: 'fix it' }] },
-      { id: 'e2', type: 'session.status_running' },
-      { id: 'e3', type: 'agent.message', content: [{ type: 'text', text: 'On it.' }] },
-      { id: 'e4', type: 'agent.tool_use', name: 'bash', input: { command: 'npm test' }, evaluated_permission: 'ask' },
-      { id: 'e5', type: 'session.status_idle', stop_reason: { type: 'requires_action' } }
-    ]
-    expect(cloudItems(events).map((i) => i.kind)).toEqual(['user', 'reply', 'tool', 'approval'])
-    expect(cloudItems(events)[3]).toMatchObject({ id: 'e4', summary: 'npm test', state: 'waiting' })
-    expect(cloudBusy(events)).toBe(false)
-    const after = [...events, { id: 'e6', type: 'user.tool_confirmation', tool_use_id: 'e4', result: 'allow' }, { id: 'e7', type: 'session.status_running' }, { id: 'e8', type: 'agent.tool_result', tool_use_id: 'e4', content: [{ type: 'text', text: 'ok' }] }]
-    expect(cloudItems(after)[3]).toMatchObject({ state: 'allowed' })
-    expect(cloudItems(after)[2]).toMatchObject({ result: { ok: true, text: 'ok' } })
-    expect(cloudBusy(after)).toBe(true)
-    expect(cloudItems([...after, { id: 'e9', type: 'session.status_idle', stop_reason: { type: 'end_turn' } }]).at(-1)).toMatchObject({ kind: 'done', ok: true })
-  })
 })
 
 describe('approvals nobody can answer any more', () => {
   it('a host request withdrawn is no longer waiting', () => {
     const items = hostItems([ev(1, { kind: 'approval', approvalId: 'p1', tool: 'Bash', summary: 'x', input: '{}' }), ev(2, { kind: 'decided', approvalId: 'p1', allow: false, always: false, gone: true })])
     expect(items[0]).toMatchObject({ state: 'expired' })
-  })
-
-  it('a cloud request left unanswered when the session moves on is no longer waiting', () => {
-    const asked = [
-      { id: 'e1', type: 'agent.tool_use', name: 'bash', input: { command: 'rm -rf build' }, evaluated_permission: 'ask' },
-      { id: 'e2', type: 'session.status_idle', stop_reason: { type: 'requires_action' } }
-    ]
-    expect(cloudItems(asked)[1]).toMatchObject({ state: 'waiting' })
-    expect(cloudItems([...asked, { id: 'e3', type: 'user.interrupt' }])[1]).toMatchObject({ state: 'expired' })
-    expect(cloudItems([...asked, { id: 'e3', type: 'session.status_idle', stop_reason: { type: 'end_turn' } }])[1]).toMatchObject({ state: 'expired' })
   })
 })
 
@@ -141,7 +113,7 @@ describe('the chat screen', () => {
     await fireEvent.changeText(screen.getByLabelText('Message'), 'add a test')
     await fireEvent.press(screen.getByLabelText('Send'))
     await waitFor(() => { expect(a.send).toHaveBeenCalledWith('add a test') })
-    // No "always" for a cloud agent, and no changes view without a host.
+    // No changes view without a diff.
     expect(screen.queryByLabelText('Changes')).toBeNull()
   })
 

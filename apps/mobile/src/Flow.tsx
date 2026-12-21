@@ -216,7 +216,7 @@ export function EditFlow ({ flow, onDone }: { flow: Flow | null, onDone: (remove
                 <Small>Agent</Small>
                 {members === null && <Small>Looking for your agents…</Small>}
                 <Row>
-                  {(members ?? []).map((m) => <Choice key={`${m.kind}:${m.kind === 'host' ? m.device : ''}:${m.agent}`} label={`${m.name} · ${placeOf(where, m)}`} selected={d.agent !== null && sameMember(d.agent, m)} onPress={() => { set(i, { agent: m }) }} />)}
+                  {(members ?? []).map((m) => <Choice key={`${m.device}:${m.agent}`} label={`${m.name} · ${placeOf(where, m)}`} selected={d.agent !== null && sameMember(d.agent, m)} onPress={() => { set(i, { agent: m }) }} />)}
                 </Row>
               </>
             )}

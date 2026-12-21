@@ -56,7 +56,7 @@ describe('appearance', () => {
 
 describe('the chat', () => {
   const ev = (seq: number, e: Record<string, unknown>): HostEvent => ({ seq, epoch: 'e1', agent: 'a', at: seq, ...e } as HostEvent)
-  const actions = { send: jest.fn(async () => {}), stop: jest.fn(async () => {}), approve: jest.fn(async () => {}), answer: null, newChat: jest.fn(async () => {}) }
+  const actions = { send: jest.fn(async () => {}), stop: jest.fn(async () => {}), approve: jest.fn(async () => {}), answer: jest.fn(async () => {}), newChat: jest.fn(async () => {}) }
 
   it('folds a run of tool calls into steps, opened on a tap', async () => {
     const items = hostItems([
