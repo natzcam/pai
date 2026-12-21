@@ -395,11 +395,17 @@ export function blocks (text: string): Array<{ code: boolean, text: string }> {
   return out
 }
 
+// The line under a tab's bar.
+export function Rule (): ReactNode {
+  return <View style={{ height: LINE, backgroundColor: useTheme().line }} />
+}
+
 // A command to run in a terminal: its $ isn't part of what's copied.
-export function Command ({ children }: { children: string }): ReactNode {
+// `boxed`: on its own, as something to go and type.
+export function Command ({ children, boxed }: { children: string, boxed?: boolean }): ReactNode {
   const t = useTheme()
   return (
-    <View style={{ flexDirection: 'row', gap: space.sm }}>
+    <View style={[{ flexDirection: 'row', gap: space.sm }, boxed === true && [styles.boxed, { backgroundColor: t.card, borderColor: t.line }]]}>
       <Text accessible={false} importantForAccessibility='no' style={[type.mono, { color: t.muted }]}>$</Text>
       <Text selectable style={[type.mono, { color: t.text, flexShrink: 1 }]}>{children}</Text>
     </View>
@@ -526,6 +532,7 @@ const styles = StyleSheet.create({
   flow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   chip: { fontFamily: SANS, fontSize: 12, fontWeight: '600', borderRadius: radius.sm, paddingHorizontal: space.sm - 2, paddingVertical: 2, overflow: 'hidden' },
   codeBlock: { flexGrow: 0, borderRadius: radius.md, borderWidth: LINE },
+  boxed: { borderRadius: radius.md, borderWidth: 1, paddingHorizontal: space.md, paddingVertical: space.sm + 2 },
   mine: { borderRadius: radius.lg, borderWidth: LINE, paddingHorizontal: space.md, paddingVertical: space.sm + 2 },
   empty: { paddingVertical: space.xs },
   note: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm + 2, borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.md }

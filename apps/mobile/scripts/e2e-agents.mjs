@@ -55,7 +55,9 @@ try {
   step('joins as a device of the identity, and finds the host')
   await type(exactly('Invite code'), invite)
   await tap(exactly('Join'))
-  await tap(exactly('New agent'), { timeout: 180_000 })
+  await tap(exactly('New agent, group or workflow'), { timeout: 180_000 })
+  // A dialog's button, which Android may show in capitals.
+  await tap(Object.assign((v) => v.toLowerCase() === 'agent', { toString: () => '"Agent"' }))
   await tap(exactly('desk'), { timeout: 120_000 })
 
   step('makes an agent in a folder it picks on the host')
@@ -73,7 +75,7 @@ try {
   step('asks it to run a command, and says no')
   await type(exactly('Message'), 'bash')
   await tap(exactly('Send'))
-  await find(exactly('needs your yes'), { timeout: 60_000 })
+  await find(exactly('Run this command?'), { timeout: 60_000 })
   await tap(exactly('Deny'))
   await find(containing('I was told no'), { timeout: 60_000 })
 
@@ -82,7 +84,7 @@ try {
   await type(exactly('Message'), 'write')
   await tap(exactly('Send'))
   await find(containing('said: write'), { timeout: 60_000 })
-  await tap(exactly('Changes'))
+  await tap(containing('Changes'))
   await find(exactly('made.txt'), { timeout: 30_000 })
   console.log('ok: the phone made an agent on the host, answered its permission request, and read its change')
 } catch (err) {

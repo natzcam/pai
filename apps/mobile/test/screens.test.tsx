@@ -27,12 +27,18 @@ const { pai } = jest.requireMock('../src/worklet')
 beforeEach(() => { jest.clearAllMocks() })
 
 describe('Join', () => {
+  it('starts from a computer without pai: init, then a code', async () => {
+    await render(<Join onJoined={() => {}} />)
+    expect(screen.getByText('pai init')).toBeTruthy()
+    expect(screen.getByText('pai device invite')).toBeTruthy()
+  })
+
   it('joins with the code and name, and shows why a join failed', async () => {
     pai.join.mockRejectedValueOnce(new Error('Nobody answered the invite'))
     const onJoined = jest.fn()
     await render(<Join onJoined={onJoined} />)
     await fireEvent.changeText(screen.getByLabelText('Invite code'), '  CODE  ')
-    await fireEvent.press(screen.getByText('Join'))
+    await fireEvent.press(screen.getByRole('button', { name: 'Join' }))
     expect(await screen.findByText('Nobody answered the invite')).toBeTruthy()
     expect(pai.join).toHaveBeenCalledWith('CODE', 'phone')
     expect(onJoined).not.toHaveBeenCalled()

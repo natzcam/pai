@@ -10,7 +10,7 @@ import { Device } from './Device'
 import { onOpen, startNotifications } from './notifications'
 import { Agents } from './Agents'
 import { Lock } from './Lock'
-import { AppearanceContext, BackSwipe, Button, Header, Icon, Note, Small, TOUCH, ThemeContext, Wordmark, space, themeFor, type, useBack, useTheme } from './ui'
+import { AppearanceContext, BackSwipe, Button, Header, Icon, Note, Rule, Small, TOUCH, ThemeContext, Wordmark, space, themeFor, type, useBack, useTheme } from './ui'
 import type { Appearance, IconName } from './ui'
 import { forgetSecrets, saveAppearance, savedAppearance } from './secrets'
 
@@ -132,6 +132,7 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
       {tab === 'device' && (
         <View style={{ flex: 1 }}>
           <Header title='This phone' subtitle={line} lead={dot} />
+          <Rule />
           <ScrollView contentContainerStyle={styles.page}><Device status={status} onLeft={onLeft} /></ScrollView>
         </View>
       )}
