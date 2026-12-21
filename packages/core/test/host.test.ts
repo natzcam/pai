@@ -217,6 +217,12 @@ describe('a host', () => {
       events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
       expect((await h.diff(a.id)).files.map((f) => [f.path, f.status])).toEqual([['old.txt', 'D'], ['made.txt', 'new']])
       expect((await h.diff(a.id)).files[1]!.patch).toContain('+hello')
+      expect((await h.diff(a.id)).files[1]).toMatchObject({ added: 1, removed: 0 })
+      const { size } = await h.diffSize(a.id)
+      expect(size).toMatchObject({ added: 1 })
+      // A file too big to read can't be counted: no size, not a wrong one.
+      await writeFile(join(a.cwd, 'big.txt'), 'x\n'.repeat(30_000))
+      expect(await h.diffSize(a.id)).toEqual({ size: null })
 
       // Its folder gone: said so, not "claude isn't installed".
       await rm(join(root, 'pkg', 'app'), { recursive: true })

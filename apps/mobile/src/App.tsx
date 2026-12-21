@@ -10,7 +10,7 @@ import { Device } from './Device'
 import { onOpen, startNotifications } from './notifications'
 import { Agents } from './Agents'
 import { Lock } from './Lock'
-import { AppearanceContext, BackSwipe, Button, Header, Icon, Note, Small, TOUCH, ThemeContext, radius, space, themeFor, type, useBack, useTheme } from './ui'
+import { AppearanceContext, BackSwipe, Button, Header, Icon, Note, Small, TOUCH, ThemeContext, Wordmark, space, themeFor, type, useBack, useTheme } from './ui'
 import type { Appearance, IconName } from './ui'
 import { forgetSecrets, saveAppearance, savedAppearance } from './secrets'
 
@@ -88,7 +88,7 @@ function Root (): ReactNode {
       </View>
     )
   }
-  if (status === null) return <View style={styles.center}><Small>Starting pai…</Small></View>
+  if (status === null) return <View style={[styles.center, { gap: space.sm }]}><Wordmark size={32} /><Small>Starting…</Small></View>
   if (!status.joined) return <Join onJoined={setStatus} />
   return <Lock><Home status={status} onLeft={setStatus} /></Lock>
 }
@@ -136,9 +136,9 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
         </View>
       )}
       {!nested && (
-        <SafeAreaView edges={['bottom']} style={styles.tabs}>
-          <View accessibilityRole='tablist' style={[styles.pillBar, { backgroundColor: t.card, borderColor: t.line }, !t.dark && styles.lifted]}>
-            <TabButton label='Agents' icon='sparkles-outline' active={tab === 'agents'} onPress={() => { setTab('agents') }} />
+        <SafeAreaView edges={['bottom']} style={[styles.tabs, { borderColor: t.line }]}>
+          <View accessibilityRole='tablist' style={styles.tabBar}>
+            <TabButton label='Agents' icon='terminal-outline' active={tab === 'agents'} onPress={() => { setTab('agents') }} />
             <TabButton label='This phone' icon='phone-portrait-outline' active={tab === 'device'} onPress={() => { setTab('device') }} />
           </View>
         </SafeAreaView>
@@ -147,13 +147,13 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
   )
 }
 
-// One of the tabs, on the bar's pill: the current one filled.
+// One of the tabs, across the bottom: the current one in the accent.
 function TabButton ({ label, icon, active, onPress }: { label: string, icon: IconName, active: boolean, onPress: () => void }): ReactNode {
   const t = useTheme()
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.tab, { backgroundColor: active ? t.accent : pressed ? t.pressed : 'transparent' }]} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
-      <Icon name={icon} color={active ? t.onAccent : t.muted} size={20} />
-      <Text style={[type.label, { color: active ? t.onAccent : t.muted }]}>{label}</Text>
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.tab, { backgroundColor: pressed ? t.pressed : 'transparent' }]} accessibilityRole='tab' accessibilityState={{ selected: active }} accessibilityLabel={label}>
+      <Icon name={icon} color={active ? t.accent : t.muted} size={20} />
+      <Text style={[type.label, { color: active ? t.text : t.muted }]}>{label}</Text>
     </Pressable>
   )
 }
@@ -163,8 +163,7 @@ const styles = StyleSheet.create({
   banner: { paddingHorizontal: space.lg, paddingTop: space.md },
   dot: { width: 8, height: 8, borderRadius: 4 },
   page: { paddingHorizontal: space.lg, paddingBottom: space.xxl },
-  tabs: { alignItems: 'center', paddingTop: space.sm, paddingBottom: space.md },
-  pillBar: { flexDirection: 'row', gap: space.xs, padding: 6, borderRadius: radius.full, borderWidth: StyleSheet.hairlineWidth },
-  lifted: { boxShadow: '0 6px 24px rgba(28, 27, 25, 0.10)' },
-  tab: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: TOUCH, paddingHorizontal: space.lg + 2, borderRadius: radius.full }
+  tabs: { borderTopWidth: StyleSheet.hairlineWidth * 2 },
+  tabBar: { flexDirection: 'row' },
+  tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: TOUCH }
 })

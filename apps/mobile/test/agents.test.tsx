@@ -85,11 +85,24 @@ describe('the chat screen', () => {
     expect(screen.getByText('Not answered')).toBeTruthy()
   })
 
+  it('shows the command as it would run, not its shortened line, and says when it is cut', async () => {
+    const asked = (id: string, input: string): HostEvent[] => [ev(1, { kind: 'approval', approvalId: id, tool: 'Bash', summary: '# list files rm -rf ~/work', input })]
+    await render(<Chat title='coder' subtitle='desk' items={hostItems(asked('p1', JSON.stringify({ command: '# list files\nrm -rf ~/work' })))} busy error={null} actions={actions()} onBack={() => {}} />)
+    expect(screen.getByText('# list files\nrm -rf ~/work')).toBeTruthy()
+    await screen.rerender(<Chat title='coder' subtitle='desk' items={hostItems(asked('p2', '{\n  "command": "echo aaa…'))} busy error={null} actions={actions()} onBack={() => {}} />)
+    expect(screen.getByText(/The rest isn’t shown/)).toBeTruthy()
+  })
+
+  it('a tool call its turn ended on is stopped, not running', () => {
+    const items = hostItems([ev(1, { kind: 'tool', toolId: 't1', name: 'Bash', summary: 'pnpm test', input: '{}' }), ev(2, { kind: 'done', ok: false, why: 'Stopped', cost: null })])
+    expect(items[0]).toMatchObject({ kind: 'tool', result: null, stopped: true })
+  })
+
   it('says no with what to do instead', async () => {
     const a = actions()
     const items = hostItems([ev(1, { kind: 'user', text: 'clean up' }), ev(2, { kind: 'approval', approvalId: 'p1', tool: 'Bash', summary: 'rm -rf build', input: '{}' })])
     await render(<Chat title='coder' subtitle='desk' items={items} busy error={null} actions={a} onBack={() => {}} canSayWhy />)
-    await fireEvent.press(screen.getByLabelText('No, and say what to do instead…'))
+    await fireEvent.press(screen.getByLabelText('Do something else…'))
     await fireEvent.changeText(screen.getByLabelText('What to do instead'), 'Only remove build/tmp')
     await fireEvent.press(screen.getByLabelText('Say no'))
     await waitFor(() => { expect(a.approve).toHaveBeenCalledWith('p1', false, undefined, 'Only remove build/tmp') })
@@ -118,9 +131,10 @@ describe('the chat screen', () => {
   })
 
   it('shows what a host agent changed', async () => {
-    const diff = jest.fn(async () => ({ git: true, truncated: false, files: [{ path: 'src/a.ts', status: 'M', patch: 'diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-one\n+two' }] }))
-    await render(<Chat title='coder' subtitle='desk' items={[]} busy={false} error={null} actions={actions()} onBack={() => {}} diff={diff} />)
-    await fireEvent.press(screen.getByLabelText('Changes'))
+    const diff = jest.fn(async () => ({ git: true, truncated: false, files: [{ path: 'src/a.ts', status: 'M', added: 1, removed: 1, patch: 'diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n-one\n+two' }] }))
+    await render(<Chat title='coder' subtitle='desk' items={[]} busy={false} error={null} actions={actions()} onBack={() => {}} diff={diff} diffSize={async () => ({ added: 1, removed: 1 })} />)
+    // The bar says how much changed.
+    await fireEvent.press(await screen.findByLabelText('Changes: 1 added, 1 removed'))
     await waitFor(() => { expect(screen.getByText('src/a.ts')).toBeTruthy() })
     await fireEvent.press(screen.getByLabelText('src/a.ts'))
     expect(screen.getByText('+two')).toBeTruthy()

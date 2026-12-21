@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { AppState, BackHandler, StyleSheet, View } from 'react-native'
 import * as LocalAuthentication from 'expo-local-authentication'
 import { lockWanted } from './secrets'
-import { Body, Button, Note, Title, space, useNoSwipeBack, useTheme } from './ui'
+import { Body, Button, Note, Title, Wordmark, space, useNoSwipeBack, useTheme } from './ui'
 
 // How long away before it locks again.
 const AWAY = 60_000
@@ -73,7 +73,8 @@ export function Lock ({ children }: { children: ReactNode }): ReactNode {
         <View style={[StyleSheet.absoluteFill, styles.page, { backgroundColor: t.bg }]} accessibilityViewIsModal>
           {locked === true && (
             <>
-              <Title>pai is locked</Title>
+              <Wordmark size={32} />
+              <Title>Locked</Title>
               <Body muted>It acts as you, so it opens only to you.</Body>
               <Button label='Unlock' onPress={() => { unlock().catch(() => {}) }} />
               {error !== null && <Note color={t.danger}>{error}</Note>}

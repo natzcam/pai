@@ -9,7 +9,7 @@ import type { ScrollViewInstance } from 'react-native'
 import * as hosts from './hosts'
 import { change, newId, sameMember, useMessages } from './work'
 import type { Group, Job, Member, Message } from './work'
-import { Body, Button, Chip, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Section, Small, radius, space, type, useTheme } from './ui'
+import { Body, Button, Chip, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Mine, Note, Prose, Section, Small, TOUCH, radius, space, type, useTheme } from './ui'
 
 export function GroupChat ({ group, jobs, onBack, onEdit }: { group: Group, jobs: Job[], onBack: () => void, onEdit: () => void }): ReactNode {
   const t = useTheme()
@@ -56,15 +56,15 @@ export function GroupChat ({ group, jobs, onBack, onEdit }: { group: Group, jobs
         {working.map((j) => <View key={j.id} style={styles.line}><Chip label={`${j.agent.name} ${j.state === 'open' ? 'waiting to start' : 'working…'}`} tone='accent' /><Button kind='plain' small label='Stop' onPress={() => { change({ type: 'job.cancel', job: j.id }).catch(() => {}) }} /></View>)}
         {failed !== null && <Note color={t.danger}>{failed}</Note>}
       </ScrollView>
-      <ScrollView horizontal keyboardShouldPersistTaps='handled' contentContainerStyle={styles.mentions}>
+      <ScrollView horizontal keyboardShouldPersistTaps='handled' style={{ flexGrow: 0 }} contentContainerStyle={styles.mentions}>
         {group.members.map((m) => (
-          <Pressable key={`${m.kind}:${m.agent}`} onPress={() => { mention(m) }} accessibilityRole='button' accessibilityLabel={`Mention ${m.name}`} style={({ pressed }) => [styles.mention, { backgroundColor: pressed ? t.line : t.pressed }]}>
-            <Text style={[type.label, { color: t.text, fontSize: 13 }]}>@{m.name}</Text>
+          <Pressable key={`${m.kind}:${m.agent}`} onPress={() => { mention(m) }} accessibilityRole='button' accessibilityLabel={`Mention ${m.name}`} style={({ pressed }) => [styles.mention, { borderColor: t.line, backgroundColor: pressed ? t.pressed : 'transparent' }]}>
+            <Text style={[type.monoSmall, { color: t.text }]}>@{m.name}</Text>
           </Pressable>
         ))}
       </ScrollView>
       <View style={styles.composer}>
-        <Field value={text} onChangeText={setText} placeholder={`Message ${group.name}`} multiline accessibilityLabel='Message' style={[styles.input, { borderWidth: 0, backgroundColor: t.card }]} />
+        <Field value={text} onChangeText={setText} placeholder={`Message ${group.name}`} multiline accessibilityLabel='Message' style={styles.input} />
         <IconButton icon='arrow-up' label='Send' fill={t.accent} busy={sending} disabled={text.trim() === ''} onPress={() => { void send() }} />
       </View>
     </KeyboardScreen>
@@ -74,14 +74,14 @@ export function GroupChat ({ group, jobs, onBack, onEdit }: { group: Group, jobs
 function Said ({ msg }: { msg: Message }): ReactNode {
   const t = useTheme()
   if (msg.from === null) {
-    return <View style={[styles.mine, { backgroundColor: t.accent }]}><Text selectable style={[type.body, { color: t.onAccent }]}>{msg.text}</Text></View>
+    return <Mine>{msg.text}</Mine>
   }
   if (msg.note) return <View style={styles.centered}><Small color={t.danger}>{msg.text}</Small></View>
   return (
     <View style={styles.reply}>
       <Text style={[type.label, { color: t.accent }]}>{msg.from.name}</Text>
-      <Body>{msg.text}</Body>
-      {msg.files !== undefined && <Small>Changed: {msg.files.join(', ')}</Small>}
+      <Prose>{msg.text}</Prose>
+      {msg.files !== undefined && <Body mono muted>Changed: {msg.files.join(', ')}</Body>}
     </View>
   )
 }
@@ -152,7 +152,7 @@ export function EditGroup ({ group, onDone }: { group: Group | null, onDone: (re
           {members === null && <Small>Looking for your agents…</Small>}
           {members !== null && all.length === 0 && <Empty>No agents yet: make one first.</Empty>}
           <List>
-            {all.map((m) => <ListRow key={`${m.device}:${m.agent}`} title={m.name} detail={placeOf(where, m)} icon='sparkles-outline' selected={picked.some((p) => sameMember(p, m))} onPress={() => { toggle(m) }} />)}
+            {all.map((m) => <ListRow key={`${m.device}:${m.agent}`} title={m.name} detail={placeOf(where, m)} icon='terminal-outline' selected={picked.some((p) => sameMember(p, m))} onPress={() => { toggle(m) }} />)}
           </List>
           {clash !== undefined && <Note color={t.warn}>Two agents are named {clash}: a mention can only reach one of them. Rename one first.</Note>}
         </Section>
@@ -174,12 +174,11 @@ export function EditGroup ({ group, onDone }: { group: Group | null, onDone: (re
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, gap: space.xs },
   items: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xl, gap: space.md },
-  mine: { alignSelf: 'flex-end', maxWidth: '80%', paddingHorizontal: space.md + 2, paddingVertical: space.sm + 2, borderRadius: radius.xl, borderBottomRightRadius: 6, borderCurve: 'continuous' },
-  reply: { paddingHorizontal: space.xs, gap: 2 },
+  reply: { gap: 2 },
   centered: { alignItems: 'center' },
   line: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   mentions: { gap: space.sm, paddingHorizontal: space.md, paddingTop: space.xs },
-  mention: { minHeight: 36, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.full },
+  mention: { minHeight: 40, justifyContent: 'center', paddingHorizontal: space.md, borderRadius: radius.md, borderWidth: 1 },
   composer: { flexDirection: 'row', alignItems: 'flex-end', gap: space.sm, paddingHorizontal: space.md, paddingTop: space.sm, paddingBottom: space.md },
-  input: { flex: 1, minHeight: 48, maxHeight: 140, borderRadius: 24, paddingTop: 13, paddingBottom: 13, paddingHorizontal: space.lg + 2 }
+  input: { flex: 1, minHeight: TOUCH, maxHeight: 140 }
 })

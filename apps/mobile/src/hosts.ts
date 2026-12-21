@@ -46,7 +46,9 @@ export interface HostAgent {
   resume: string | null
 }
 
-export interface Diff { git: boolean, files: Array<{ path: string, status: string, patch: string }>, truncated: boolean }
+// What an agent changed, per file: `added` and `removed` lines are null
+// when there's nothing to count (a binary file, one too big to show).
+export interface Diff { git: boolean, files: Array<{ path: string, status: string, patch: string, added: number | null, removed: number | null }>, truncated: boolean }
 
 export async function hosts (): Promise<Host[]> {
   return await pai.call<Host[]>('hosts', {}, 30_000)
@@ -62,6 +64,9 @@ export const createAgent = async (device: string, a: { name: string, harness: Ha
 export const updateAgent = async (device: string, id: string, change: Partial<Omit<HostAgent, 'id' | 'busy' | 'waiting' | 'last' | 'resume' | 'session'>>): Promise<HostAgent> => await call(device, 'UpdateAgent', { id, ...change })
 export const deleteAgent = async (device: string, id: string): Promise<void> => { await call(device, 'DeleteAgent', { id }) }
 export const diff = async (device: string, agent: string): Promise<Diff> => await call(device, 'Diff', { agent })
+// How much it changed (null: it can't say in full), without the patches.
+export interface DiffSize { added: number, removed: number }
+export const diffSize = async (device: string, agent: string): Promise<DiffSize | null> => (await call<{ size: DiffSize | null }>(device, 'DiffSize', { agent })).size
 
 export interface LocalServer { name: string, url: string, up: boolean, models: string[] }
 // The local model servers up on the host (and `url`'s), with their models.

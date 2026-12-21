@@ -72,8 +72,8 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
       <Section title='This phone'>
         <List>
           <ListRow title={status.name ?? 'phone'} detail={status.peers > 0 ? `Connected to ${status.peers} device${status.peers === 1 ? '' : 's'}` : 'Not connected to another device right now'} />
-          <ListRow title='Device' detail={short(status.device)} label={`Device ${status.device ?? ''}, copy`} onPress={() => { copy('device', status.device) }} right={<Small color={t.accent}>{copied === 'device' ? 'Copied' : 'Copy'}</Small>} />
-          <ListRow title='Identity' detail={short(status.identity)} label={`Identity ${status.identity ?? ''}, copy`} onPress={() => { copy('identity', status.identity) }} right={<Small color={t.accent}>{copied === 'identity' ? 'Copied' : 'Copy'}</Small>} />
+          <ListRow title='Device' mono detail={short(status.device)} label={`Device ${status.device ?? ''}, copy`} onPress={() => { copy('device', status.device) }} right={<Small color={t.accent}>{copied === 'device' ? 'Copied' : 'Copy'}</Small>} />
+          <ListRow title='Identity' mono detail={short(status.identity)} label={`Identity ${status.identity ?? ''}, copy`} onPress={() => { copy('identity', status.identity) }} right={<Small color={t.accent}>{copied === 'identity' ? 'Copied' : 'Copy'}</Small>} />
         </List>
       </Section>
 
