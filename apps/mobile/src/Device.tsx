@@ -2,13 +2,19 @@
 // looks, and leaving.
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, Switch, Text, View } from 'react-native'
+import { Alert, Switch, View } from 'react-native'
+import * as Clipboard from 'expo-clipboard'
 import { pai } from './worklet'
 import { lockWanted, setLockWanted } from './secrets'
 import { canLock } from './Lock'
 import type { Status } from './types'
-import { Body, Button, Card, List, ListRow, Note, Section, Small, space, type, useAppearance, useTheme } from './ui'
+import { Button, List, ListRow, Note, Section, Small, space, useAppearance, useTheme } from './ui'
 import type { Appearance } from './ui'
+
+// A key, short: its start and end.
+function short (key: string | null): string {
+  return key === null ? '…' : `${key.slice(0, 8)}…${key.slice(-6)}`
+}
 
 const APPEARANCES: Array<{ appearance: Appearance, label: string, detail: string }> = [
   { appearance: 'system', label: 'As the phone is set', detail: 'Light or dark with the phone' },
@@ -23,6 +29,16 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
   const [lockable, setLockable] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState<string | null>(null)
+  function copy (what: string, key: string | null): void {
+    if (key === null) return
+    Clipboard.setStringAsync(key).then(() => { setCopied(what) }, () => {})
+  }
+  useEffect(() => {
+    if (copied === null) return
+    const done = setTimeout(() => { setCopied(null) }, 1500)
+    return () => { clearTimeout(done) }
+  }, [copied])
 
   useEffect(() => {
     lockWanted().then(setLock, () => { setLock(true) })
@@ -54,14 +70,11 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
   return (
     <View>
       <Section title='This phone'>
-        <Card>
-          <Body>{status.name ?? 'phone'}</Body>
-          <Small>Device</Small>
-          <Body mono>{status.device ?? '…'}</Body>
-          <Small>Identity</Small>
-          <Body mono>{status.identity ?? '…'}</Body>
-          <Small>{status.peers > 0 ? `Connected to ${status.peers} device${status.peers === 1 ? '' : 's'}` : 'Not connected to another device right now'}</Small>
-        </Card>
+        <List>
+          <ListRow title={status.name ?? 'phone'} detail={status.peers > 0 ? `Connected to ${status.peers} device${status.peers === 1 ? '' : 's'}` : 'Not connected to another device right now'} />
+          <ListRow title='Device' detail={short(status.device)} label={`Device ${status.device ?? ''}, copy`} onPress={() => { copy('device', status.device) }} right={<Small color={t.accent}>{copied === 'device' ? 'Copied' : 'Copy'}</Small>} />
+          <ListRow title='Identity' detail={short(status.identity)} label={`Identity ${status.identity ?? ''}, copy`} onPress={() => { copy('identity', status.identity) }} right={<Small color={t.accent}>{copied === 'identity' ? 'Copied' : 'Copy'}</Small>} />
+        </List>
       </Section>
 
       <Section title='Your devices' count={status.devices.length}>
@@ -71,27 +84,29 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
               key={d.device}
               icon={d.device === status.device ? 'phone-portrait-outline' : 'laptop-outline'}
               title={`${d.name ?? 'device'}${d.device === status.device ? ' (this phone)' : ''}`}
-              detail={`${d.device === status.device ? 'here' : d.connected ? 'connected' : 'not connected now'} · ${d.device.slice(0, 8)}…`}
+              detail={`${d.device === status.device ? 'here' : d.connected ? 'connected' : 'not connected now'} · ${d.device.slice(0, 8)}`}
               right={d.device !== status.device && <View accessibilityLabel={d.connected ? 'connected' : 'not connected'} style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: d.connected ? t.ok : t.line }} />}
             />
           ))}
         </List>
-        <Small>Add another (a computer, a second phone) with `pai device invite` on a computer; remove one with `pai device remove`.</Small>
+        <Small>Add a computer or another phone with pai device invite on a computer, and take one out with pai device remove.</Small>
       </Section>
 
       <Section title='Lock'>
-        <Card>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
-            <Text style={[type.headline, { flex: 1, color: t.text }]}>Ask for your unlock to open pai</Text>
-            <Switch
-              value={lock === true && lockable}
-              disabled={!lockable || lock === null}
-              onValueChange={(on) => { setLock(on); setLockWanted(on).catch(() => {}) }}
-              accessibilityLabel='Ask for your unlock to open pai'
-            />
-          </View>
-          {!lockable && <Note color={t.warn}>This phone has no screen lock, so pai can’t lock either: anyone holding it can act as you. Set a screen lock in the phone’s settings.</Note>}
-        </Card>
+        <List>
+          <ListRow
+            title='Ask for your unlock to open pai'
+            right={(
+              <Switch
+                value={lock === true && lockable}
+                disabled={!lockable || lock === null}
+                onValueChange={(on) => { setLock(on); setLockWanted(on).catch(() => {}) }}
+                accessibilityLabel='Ask for your unlock to open pai'
+              />
+            )}
+          />
+        </List>
+        {!lockable && <Note color={t.warn}>This phone has no screen lock, so pai can’t lock either: anyone holding it can act as you. Set a screen lock in the phone’s settings.</Note>}
       </Section>
 
       <Section title='Appearance'>
@@ -103,7 +118,7 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
       </Section>
 
       <Section title='Leave'>
-        <Card>
+        <View style={{ gap: space.md }}>
           <Small>Stop using this phone as you: it’s removed from your identity, and its keys and data are deleted.</Small>
           <Button kind='danger' icon='log-out-outline' label='Leave this identity' busy={busy === 'leave'} onPress={leave} />
           {error !== null && (
@@ -112,7 +127,7 @@ export function Device ({ status, onLeft }: { status: Status, onLeft: (s: Status
               <Button kind='plain' label='Wipe this phone anyway' onPress={wipe} />
             </>
           )}
-        </Card>
+        </View>
       </Section>
     </View>
   )

@@ -4,7 +4,7 @@
 // agent on one of your computers, what it changed there.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ScrollViewInstance } from 'react-native'
 import type { ChatActions, ChatItem } from './chat'
 import type { Diff } from './hosts'
@@ -22,6 +22,10 @@ export interface ChatProps {
   diff?: () => Promise<Diff>
   // "Always allow" is a host agent's (a cloud agent's policy is set when it's made).
   canAlways?: boolean
+  // Removes the agent (a host agent's), after asking, and while it isn't
+  // working; `uses` says what else has it (groups, workflows).
+  onRemove?: () => Promise<void>
+  uses?: string
 }
 
 type Tool = Extract<ChatItem, { kind: 'tool' }>
@@ -45,13 +49,16 @@ function shown (items: ChatItem[]): Shown[] {
   return out
 }
 
-export function Chat ({ title, subtitle, items, busy, error, actions, onBack, diff, canAlways }: ChatProps): ReactNode {
+export function Chat ({ title, subtitle, items, busy, error, actions, onBack, diff, canAlways, onRemove, uses }: ChatProps): ReactNode {
   const t = useTheme()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [showDiff, setShowDiff] = useState(false)
   const scroll = useRef<ScrollViewInstance>(null)
+  // Busy now, for a confirm that was opened before a turn started.
+  const working = useRef(busy)
+  working.current = busy
   const waiting = items.filter((i): i is Approval => i.kind === 'approval' && i.state === 'waiting')
 
   useEffect(() => { scroll.current?.scrollToEnd({ animated: true }) }, [items.length])
@@ -86,6 +93,25 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
           <>
             {diff && <Button kind='plain' small label='Changes' onPress={() => { setShowDiff(true) }} />}
             {!busy && items.length > 0 && <IconButton icon='create-outline' label='New chat' onPress={() => { void act(actions.newChat) }} />}
+            {onRemove && !busy && (
+              <IconButton
+                icon='trash-outline'
+                label={`Remove ${title}`}
+                onPress={() => {
+                  Alert.alert(`Remove ${title}?`, `The agent and its chat go from the computer. Its folder and files stay.${uses ? `\n\n${uses}` : ''}`, [
+                    { text: 'Cancel', style: 'cancel' },
+                    {
+                      text: 'Remove',
+                      style: 'destructive',
+                      onPress: () => {
+                        if (working.current) setFailed(`${title} started working: stop it first, or remove it once it's done.`)
+                        else void act(onRemove)
+                      }
+                    }
+                  ])
+                }}
+              />
+            )}
           </>
         )}
       />

@@ -4,7 +4,7 @@
 // remove it. A notification's tap opens its agent's chat here.
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Alert, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
+import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as hosts from './hosts'
 import type { AgentMode, Folders, Harness, Host, HostAgent, LocalServer } from './hosts'
 import { clearAgent, ensureNotificationPermission, giveToken, onOpen, opening } from './notifications'
@@ -14,8 +14,8 @@ import { Chat } from './Chat'
 import { EditGroup, GroupChat } from './Group'
 import { EditFlow, FlowView, RunView } from './Flow'
 import { useWork } from './work'
-import type { Work } from './work'
-import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, space, useTheme } from './ui'
+import type { Member, Work } from './work'
+import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, radius, space, type, useTheme } from './ui'
 
 type Screen =
   | { at: 'list' }
@@ -137,40 +137,19 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
 
   return (
     <View style={{ flex: 1 }}>
-    <Header title='Agents' subtitle={status} lead={statusDot} right={<IconButton icon='settings-outline' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} />} />
+    <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='settings-outline' label='Cloud settings' onPress={() => { open({ at: 'settings' }) }} /><IconButton icon='add' label='New agent' fill={t.accent} onPress={() => { open({ at: 'new' }) }} /></>} />
     <ScrollView contentContainerStyle={styles.page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
       {error !== null && <Note color={t.danger}>{error}</Note>}
 
-      <Section title='Groups' count={work?.groups.length}>
-        {work !== null && work.groups.length === 0 && <Empty>A group chat with your agents: @mention one to ask it, and they can hand things to each other.</Empty>}
-        <List>
-          {work?.groups.map((g) => {
-            const busy = work.jobs.some((j) => j.group?.id === g.id)
-            return <ListRow key={g.id} title={g.name} detail={g.members.map((m) => m.name).join(', ')} icon='chatbubbles-outline' chevron right={busy ? <Chip label='Working' tone='accent' /> : undefined} onPress={() => { open({ at: 'group', id: g.id }) }} />
-          })}
-        </List>
-      </Section>
-
-      <Section title='Workflows' count={work?.flows.length}>
-        {work !== null && work.flows.length === 0 && <Empty>Your agents in a chain: say, one drafts, another reviews until it approves, then it asks you.</Empty>}
-        <List>
-          {work?.flows.map((f) => {
-            const runs = work.runs.filter((r) => r.flow === f.id)
-            const needs = runs.some((r) => r.state === 'waiting')
-            const running = runs.some((r) => r.state === 'running')
-            return <ListRow key={f.id} title={f.name} detail={`${f.steps.length} step${f.steps.length === 1 ? '' : 's'}${runs.length > 0 ? ` · ${runs.length} run${runs.length === 1 ? '' : 's'}` : ''}`} icon='git-network-outline' chevron right={needs ? <Chip label='Needs you' tone='warn' /> : running ? <Chip label='Running' tone='accent' /> : undefined} onPress={() => { open({ at: 'flow', id: f.id }) }} />
-          })}
-        </List>
-      </Section>
-
       {found === null && <Small>Looking for your computers…</Small>}
       {found !== null && found.length === 0 && (
-        <Card style={{ marginTop: space.lg }}>
-          <Body>No computer is hosting agents right now.</Body>
-          <Small>On a computer of yours, set pai up and start it:</Small>
-          <Body mono>pai init</Body>
-          <Small>It shows up here within a minute. Cloud agents work without one.</Small>
-        </Card>
+        <Section title='Your computers'>
+          <Card>
+            <Text style={[type.headline, { color: t.text }]}>No computer is hosting agents</Text>
+            <Small>On a computer of yours, run this, and it shows up here within a minute:</Small>
+            <View style={[styles.command, { backgroundColor: t.bg }]}><Body mono>pai init</Body></View>
+          </Card>
+        </Section>
       )}
       {found?.map(({ host, agents, error: failed }) => (
         <Section key={host.device} title={host.info.name || host.name || 'computer'} count={agents?.length}>
@@ -185,7 +164,7 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
       ))}
 
       <Section title='In the cloud' count={inCloud.length}>
-        {inCloud.length === 0 && <Empty>None yet. A cloud agent runs in Anthropic’s cloud on your API key, with no computer of yours on.</Empty>}
+        {inCloud.length === 0 && <Empty>Agents that run in Anthropic’s cloud on your API key, with no computer on.</Empty>}
         <List>
           {inCloud.map((a) => (
             <AgentRow key={a.id} name={a.name} icon='cloud-outline' detail={`Cloud agent · ${a.model}${a.repo ? ` · ${short(a.repo)}` : ''}`} busy={false} waiting={0} onPress={() => { open({ at: 'cloud-chat', agent: a }) }} />
@@ -193,19 +172,33 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
         </List>
       </Section>
 
-      <View style={{ marginTop: space.xl, gap: space.md }}>
-        <Button icon='add' label='New agent' onPress={() => { open({ at: 'new' }) }} />
-        <View style={{ flexDirection: 'row', gap: space.md }}>
-          <Button kind='plain' icon='chatbubbles-outline' label='New group' onPress={() => { open({ at: 'edit-group', id: null }) }} />
-          <Button kind='plain' icon='git-network-outline' label='New workflow' onPress={() => { open({ at: 'edit-flow', id: null }) }} />
-        </View>
-      </View>
+      <Section title='Groups' count={work?.groups.length} action={{ label: 'New', a11y: 'New group', onPress: () => { open({ at: 'edit-group', id: null }) } }}>
+        {work !== null && work.groups.length === 0 && <Empty>A chat with several agents: @mention one to ask it, and they hand work to each other.</Empty>}
+        <List>
+          {work?.groups.map((g) => {
+            const busy = work.jobs.some((j) => j.group?.id === g.id)
+            return <ListRow key={g.id} title={g.name} detail={g.members.map((m) => m.name).join(', ')} icon='chatbubbles-outline' chevron right={busy ? <Chip label='Working' tone='accent' /> : undefined} onPress={() => { open({ at: 'group', id: g.id }) }} />
+          })}
+        </List>
+      </Section>
+
+      <Section title='Workflows' count={work?.flows.length} action={{ label: 'New', a11y: 'New workflow', onPress: () => { open({ at: 'edit-flow', id: null }) } }}>
+        {work !== null && work.flows.length === 0 && <Empty>Agents in a chain: one drafts, another reviews until it approves, then it asks you.</Empty>}
+        <List>
+          {work?.flows.map((f) => {
+            const runs = work.runs.filter((r) => r.flow === f.id)
+            const needs = runs.some((r) => r.state === 'waiting')
+            const running = runs.some((r) => r.state === 'running')
+            return <ListRow key={f.id} title={f.name} detail={`${f.steps.length} step${f.steps.length === 1 ? '' : 's'}${runs.length > 0 ? ` · ${runs.length} run${runs.length === 1 ? '' : 's'}` : ''}`} icon='git-network-outline' chevron right={needs ? <Chip label='Needs you' tone='warn' /> : running ? <Chip label='Running' tone='accent' /> : undefined} onPress={() => { open({ at: 'flow', id: f.id }) }} />
+          })}
+        </List>
+      </Section>
     </ScrollView>
     </View>
   )
 }
 
-// An agent: what runs it in its badge (a local model's plain), and a pill
+// An agent: what runs it as its icon (a local model's plain), and a pill
 // when it needs you or is working.
 function AgentRow ({ name, icon, detail, busy, waiting, onPress }: { name: string, icon: 'sparkles-outline' | 'terminal-outline' | 'hardware-chip-outline' | 'cloud-outline', detail: string, busy: boolean, waiting: number, onPress: () => void }): ReactNode {
   return (
@@ -222,6 +215,15 @@ function AgentRow ({ name, icon, detail, busy, waiting, onPress }: { name: strin
 }
 
 function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBack: () => void }): ReactNode {
+  const remove = useCallback(async () => { await hosts.deleteAgent(host.device, agent.id); onBack() }, [host.device, agent.id, onBack])
+  // The groups and workflows that have it, which stop working with it gone.
+  const { work } = useWork()
+  const isIt = (m: Member): boolean => m.kind === 'host' && m.device === host.device && m.agent === agent.id
+  const using = [
+    ...(work?.groups.filter((g) => g.members.some(isIt)).map((g) => `the group ${g.name}`) ?? []),
+    ...(work?.flows.filter((f) => f.steps.some((s) => 'agent' in s && isIt(s.agent))).map((f) => `the workflow ${f.name}`) ?? [])
+  ]
+  const uses = using.length > 0 ? `It's in ${using.join(', ')}: they'll need another agent.` : undefined
   const chat = hosts.useHostChat(host.device, agent.id)
   const diff = useCallback(async () => await hosts.diff(host.device, agent.id), [host.device, agent.id])
   // What its notifications said is on screen now.
@@ -229,7 +231,7 @@ function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBa
   // The first message is when notifications start to matter.
   const actions = { ...chat.actions, send: async (text: string) => { await chat.actions.send(text); void ensureNotificationPermission() } }
   const local = agent.harness === 'local'
-  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} {...(local ? {} : { diff, canAlways: true })} />
+  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} onRemove={remove} {...(uses !== undefined ? { uses } : {})} {...(local ? {} : { diff, canAlways: true })} />
 }
 
 function CloudChat ({ agent, onBack }: { agent: CloudAgent, onBack: () => void }): ReactNode {
@@ -497,5 +499,6 @@ function short (path: string): string {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, gap: space.xs }
+  page: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, gap: space.xs },
+  command: { borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, alignSelf: 'flex-start' }
 })

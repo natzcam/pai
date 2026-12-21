@@ -1,7 +1,7 @@
 // The app's look: a light and a dark palette, the scales every size comes
 // from, and the few pieces every screen is made of. It's pai's own, the
 // same on Android and iOS: warm neutrals and one green, rounded grouped
-// surfaces, line icons, round buttons. Only how back is asked for follows
+// surfaces, plain line icons, round buttons. Only how back is asked for follows
 // the platform (Android's back key, iOS's edge swipe).
 import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
@@ -59,7 +59,7 @@ export const TOUCH = 48
 export const MONO = IOS ? 'Menlo' : 'monospace'
 
 export const type = {
-  title: { fontSize: 32, lineHeight: 38, fontWeight: '700', letterSpacing: -0.6 },
+  title: { fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.5 },
   heading: { fontSize: 17, fontWeight: '600' },
   headline: { fontSize: 16, fontWeight: '600' },
   body: { fontSize: 15, lineHeight: 22 },
@@ -213,18 +213,27 @@ export function Title ({ children }: { children: ReactNode }): ReactNode {
   return <Text accessibilityRole='header' style={[type.title, { color: useTheme().text }]}>{children}</Text>
 }
 
-export function Section ({ title, count, children }: { title: string, count?: number, children: ReactNode }): ReactNode {
+// A titled part of a screen: how many it holds (when any), and an action
+// for it on the right (New).
+export function Section ({ title, count, action, children }: { title: string, count?: number, action?: { label: string, onPress: () => void, a11y?: string }, children: ReactNode }): ReactNode {
   const t = useTheme()
   return (
     <View style={styles.section}>
-      <Text accessibilityRole='header' style={[type.overline, styles.sectionTitle, { color: t.muted }]}>{title.toUpperCase()}{count !== undefined ? `  ·  ${count}` : ''}</Text>
+      <View style={styles.sectionHead}>
+        <Text accessibilityRole='header' style={[type.overline, { color: t.muted, flex: 1 }]} numberOfLines={1}>{title.toUpperCase()}{count !== undefined && count > 0 ? `  ·  ${count}` : ''}</Text>
+        {action !== undefined && (
+          <Pressable onPress={action.onPress} hitSlop={12} accessibilityRole='button' accessibilityLabel={action.a11y ?? action.label} style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1 })}>
+            <Text style={[type.label, { color: t.accent }]}>{action.label}</Text>
+          </Pressable>
+        )}
+      </View>
       {children}
     </View>
   )
 }
 
 // Rows grouped on one rounded surface, a hairline between each (from the
-// text, past an icon's badge).
+// text, past an icon).
 export function List ({ children }: { children: ReactNode }): ReactNode {
   const t = useTheme()
   const rows = Children.toArray(children).filter(isValidElement)
@@ -233,7 +242,7 @@ export function List ({ children }: { children: ReactNode }): ReactNode {
     <View style={[styles.list, { backgroundColor: t.card }]}>
       {rows.map((row, i) => (
         <Fragment key={row.key ?? i}>
-          {i > 0 && <View style={[styles.separator, { backgroundColor: t.pressed, marginLeft: (row.props as { icon?: unknown }).icon !== undefined ? 68 : space.lg }]} />}
+          {i > 0 && <View style={[styles.separator, { backgroundColor: t.pressed, marginLeft: (row.props as { icon?: unknown }).icon !== undefined ? space.lg + 22 + space.md : space.lg }]} />}
           {row}
         </Fragment>
       ))}
@@ -241,7 +250,7 @@ export function List ({ children }: { children: ReactNode }): ReactNode {
   )
 }
 
-// One row of a List: an icon in its badge, a title, a line under it, and
+// One row of a List: an icon (the accent's, or plain), a title, a line under it, and
 // what sits on the right. With `selected` it's one of a set to pick from
 // (a radio): the one picked has a check.
 export function ListRow ({ title, detail, icon, iconTone = 'accent', right, onPress, selected, label, chevron }: { title: string, detail?: string, icon?: IconName, iconTone?: 'accent' | 'plain', right?: ReactNode, onPress?: () => void, selected?: boolean, label?: string, chevron?: boolean }): ReactNode {
@@ -251,16 +260,15 @@ export function ListRow ({ title, detail, icon, iconTone = 'accent', right, onPr
     <Pressable
       onPress={onPress}
       disabled={onPress === undefined}
+      // A row that does nothing isn't one element: its words read on their
+      // own, and a control in it (a switch) can be reached.
+      accessible={onPress !== undefined || radio}
       accessibilityRole={radio ? 'radio' : onPress !== undefined ? 'button' : undefined}
       accessibilityState={radio ? { checked: selected } : undefined}
       accessibilityLabel={label ?? title}
       style={({ pressed }) => [styles.row, { backgroundColor: pressed ? t.pressed : 'transparent' }]}
     >
-      {icon !== undefined && (
-        <View style={[styles.badge, { backgroundColor: iconTone === 'accent' ? t.accentSoft : t.pressed }]}>
-          <Icon name={icon} color={iconTone === 'accent' ? t.accent : t.text} />
-        </View>
-      )}
+      {icon !== undefined && <Icon name={icon} color={iconTone === 'accent' ? t.accent : t.muted} size={22} />}
       <View style={{ flex: 1, gap: 2 }}>
         <Text style={[type.headline, { color: t.text }]} numberOfLines={2}>{title}</Text>
         {detail !== undefined && detail !== '' && <Text style={[type.caption, { color: t.muted }]}>{detail}</Text>}
@@ -345,8 +353,9 @@ export function Chip ({ label, tone = 'muted' }: { label: string, tone?: 'warn' 
   return <Text style={[styles.chip, { color: fg, backgroundColor: bg }]}>{label}</Text>
 }
 
+// What a section says while it has nothing: a quiet line.
 export function Empty ({ children }: { children: ReactNode }): ReactNode {
-  return <Text style={[type.body, styles.empty, { color: useTheme().muted }]}>{children}</Text>
+  return <Text style={[type.caption, styles.empty, { color: useTheme().muted }]}>{children}</Text>
 }
 
 // A message on a wash of its kind's colour (a warning, an error), with
@@ -378,11 +387,10 @@ const styles = StyleSheet.create({
   iconButton: { width: TOUCH, height: TOUCH, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
   card: { borderRadius: radius.xl, borderCurve: 'continuous', padding: space.lg, gap: space.md },
   section: { marginTop: space.xl, gap: space.sm },
-  sectionTitle: { paddingHorizontal: space.xs },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.xs, minHeight: 20 },
   list: { borderRadius: radius.xl, borderCurve: 'continuous', overflow: 'hidden' },
   separator: { height: StyleSheet.hairlineWidth * 2 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 60, paddingHorizontal: space.lg, paddingVertical: space.md },
-  badge: { width: 40, height: 40, borderRadius: radius.md, borderCurve: 'continuous', alignItems: 'center', justifyContent: 'center' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, paddingHorizontal: space.lg, paddingVertical: space.md },
   choice: { flexDirection: 'row', alignItems: 'center', gap: space.xs, minHeight: 40, paddingHorizontal: space.md + 2, borderRadius: radius.full },
   button: { flexDirection: 'row', gap: space.sm, minHeight: TOUCH, paddingHorizontal: space.lg, borderRadius: radius.full, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   small: { minHeight: 36, paddingHorizontal: space.md + 2 },
