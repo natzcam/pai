@@ -9,7 +9,7 @@ import { Alert, ScrollView, StyleSheet, View } from 'react-native'
 import { placeOf, useMembers } from './Group'
 import { change, newId, sameMember } from './work'
 import type { Flow, Member, Run, Step } from './work'
-import { Body, Button, Card, Chip, Choice, Empty, Field, Header, KeyboardScreen, List, ListRow, Note, Row, Section, Small, ago, space, useTheme } from './ui'
+import { Body, Button, Card, Chip, Choice, Empty, Field, Header, KeyboardScreen, List, ListRow, Note, Prose, Row, Section, Small, ago, space, useTheme } from './ui'
 
 // A workflow and its runs: start one, or open one.
 export function FlowView ({ flow, runs, onBack, onEdit, onRun }: { flow: Flow, runs: Run[], onBack: () => void, onEdit: () => void, onRun: (id: string) => void }): ReactNode {
@@ -39,7 +39,7 @@ export function FlowView ({ flow, runs, onBack, onEdit, onRun }: { flow: Flow, r
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
         <Section title='Steps'>
           <List>
-            {flow.steps.map((s, i) => <ListRow key={i} title={`${i + 1}. ${s.name}`} detail={describe(s, flow.steps)} icon={s.kind === 'ask' ? 'hand-left-outline' : s.kind === 'review' ? 'checkmark-done-outline' : 'sparkles-outline'} />)}
+            {flow.steps.map((s, i) => <ListRow key={i} title={`${i + 1}. ${s.name}`} detail={describe(s, flow.steps)} icon={s.kind === 'ask' ? 'hand-left-outline' : s.kind === 'review' ? 'checkmark-done-outline' : 'terminal-outline'} />)}
           </List>
         </Section>
         <Section title='Run it'>
@@ -121,8 +121,8 @@ export function RunView ({ run, onBack }: { run: Run | null, onBack: () => void 
                 {!r.ok && <Chip label='Failed' tone='warn' />}
               </Row>
               {r.agent !== null && <Small>{r.agent}</Small>}
-              {r.reply !== '' && <Body>{r.reply}</Body>}
-              {r.files.length > 0 && <Small>Changed: {r.files.join(', ')}</Small>}
+              {r.reply !== '' && <Prose>{r.reply}</Prose>}
+              {r.files.length > 0 && <Body mono muted>Changed: {r.files.join(', ')}</Body>}
             </Card>
           )
         })}

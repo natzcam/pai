@@ -201,8 +201,10 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   its data, so a tap opens the chat. A token Expo says is no longer
   registered is dropped.
 - **What it changed** (`Diff`): git's view of the agent's folder, per file:
-  the diff against `HEAD` and new files, up to 400 KB. A local agent has
-  no folder.
+  the diff against `HEAD` and new files, up to 400 KB, with the lines
+  each adds and removes. `DiffSize` is the total alone, for the chat's
+  bar, or null when some of it can't be counted. A local agent has no
+  folder.
 
 ## Group chats and workflows (the work base)
 

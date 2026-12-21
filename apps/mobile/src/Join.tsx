@@ -8,7 +8,7 @@ import * as Clipboard from 'expo-clipboard'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import { pai } from './worklet'
 import type { Status } from './types'
-import { Body, Button, Card, Field, KeyboardScreen, Note, Small, Title, radius, space, type, useTheme } from './ui'
+import { Body, Button, Card, Command, Field, KeyboardScreen, Note, Small, Wordmark, radius, space, type, useTheme } from './ui'
 
 export function Join ({ onJoined }: { onJoined: (status: Status) => void }): ReactNode {
   const t = useTheme()
@@ -47,12 +47,12 @@ export function Join ({ onJoined }: { onJoined: (status: Status) => void }): Rea
   return (
     <KeyboardScreen>
       <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
-        <Title>pai</Title>
+        <Wordmark size={32} />
         <Body muted>Your coding agents run on your computers. This phone is where you start them, talk to them, and say yes or no to what they ask.</Body>
 
         <Card style={{ marginTop: space.lg }}>
           <Text style={[styles.step, { color: t.text }]}>1. On a computer that runs your pai</Text>
-          <Body mono>pai device invite</Body>
+          <Command>pai device invite</Command>
           <Small>It prints a pairing code and its QR. Keep pai daemon running there while this phone joins.</Small>
         </Card>
 

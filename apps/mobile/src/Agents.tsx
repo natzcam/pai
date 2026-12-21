@@ -12,8 +12,7 @@ import { EditGroup, GroupChat } from './Group'
 import { EditFlow, FlowView, RunView } from './Flow'
 import { useWork } from './work'
 import type { Member, Work } from './work'
-import { Body, Button, Card, Chip, Choice, Empty, Field, Header, IOS, Icon, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, ago, radius, space, type, useTheme } from './ui'
-import type { IconName } from './ui'
+import { Body, Button, Card, Choice, Command, Empty, Field, Header, IOS, IconButton, KeyboardScreen, List, ListRow, Note, Row, Section, Small, StateDot, Tabs, radius, since, space, type, useTheme } from './ui'
 
 type Screen =
   | { at: 'list' }
@@ -103,18 +102,20 @@ function WorkScreens ({ screen, open, back, status, statusDot }: { screen: Scree
 interface Entry {
   key: string
   name: string
-  // What it is, and where: "Claude · natz", "Group".
+  // The folder it works in, or a local agent's model.
+  path: string
+  // What it is, and where: "Claude Code on desk", "Group".
   tag: string
-  // Its latest message, or what it is.
+  // Its latest message, or who's in it.
   detail: string
   state: 'needs' | 'working' | 'idle'
   at: number
-  icon: IconName
   source: string
   open: () => void
 }
 
-const HARNESS_LABEL: Record<Harness, string> = { claude: 'Claude', codex: 'Codex', local: 'Local' }
+const HARNESS_LABEL: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', local: 'Local model' }
+const RANK: Record<Entry['state'], number> = { needs: 0, working: 1, idle: 2 }
 
 // Every agent in one list, whichever computer it's on, sorted by
 // what needs you: then what's working, then the rest, latest first.
@@ -154,18 +155,18 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
     ...(found ?? []).flatMap(({ host, agents }) => (agents ?? []).map((a): Entry => ({
       key: `${host.device}-${a.id}`,
       name: a.name,
-      tag: `${HARNESS_LABEL[a.harness]} · ${hostName(host)}`,
-      detail: a.last?.text ?? (a.harness === 'local' ? a.model ?? 'Local model' : short(a.cwd)),
+      path: a.harness === 'local' ? a.model ?? '' : tilde(a.cwd, host.info.home),
+      tag: `${HARNESS_LABEL[a.harness]} on ${hostName(host)}`,
+      detail: a.last?.text ?? '',
       state: a.waiting > 0 ? 'needs' : a.busy ? 'working' : 'idle',
       at: a.last?.at ?? 0,
-      icon: a.harness === 'local' ? 'hardware-chip-outline' : a.harness === 'codex' ? 'terminal-outline' : 'sparkles-outline',
       source: host.device,
       open: () => { open({ at: 'host-chat', host, agent: a }) }
     }))),
-    ...(work?.groups ?? []).map((g): Entry => ({ key: `group-${g.id}`, name: g.name, tag: 'Group', detail: g.members.map((m) => m.name).join(', '), state: work?.jobs.some((j) => j.group?.id === g.id) === true ? 'working' : 'idle', at: 0, icon: 'chatbubbles-outline', source: 'groups', open: () => { open({ at: 'group', id: g.id }) } })),
+    ...(work?.groups ?? []).map((g): Entry => ({ key: `group-${g.id}`, name: g.name, path: '', tag: 'Group', detail: g.members.map((m) => m.name).join(', '), state: work?.jobs.some((j) => j.group?.id === g.id) === true ? 'working' : 'idle', at: 0, source: 'groups', open: () => { open({ at: 'group', id: g.id }) } })),
     ...(work?.flows ?? []).map((f): Entry => {
       const runs = work?.runs.filter((r) => r.flow === f.id) ?? []
-      return { key: `flow-${f.id}`, name: f.name, tag: 'Workflow', detail: `${f.steps.length} step${f.steps.length === 1 ? '' : 's'}`, state: runs.some((r) => r.state === 'waiting') ? 'needs' : runs.some((r) => r.state === 'running') ? 'working' : 'idle', at: 0, icon: 'git-network-outline', source: 'groups', open: () => { open({ at: 'flow', id: f.id }) } }
+      return { key: `flow-${f.id}`, name: f.name, path: '', tag: 'Workflow', detail: `${f.steps.length} step${f.steps.length === 1 ? '' : 's'}`, state: runs.some((r) => r.state === 'waiting') ? 'needs' : runs.some((r) => r.state === 'running') ? 'working' : 'idle', at: 0, source: 'groups', open: () => { open({ at: 'flow', id: f.id }) } }
     })
   ]
   const filters = [
@@ -175,10 +176,7 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
   ]
   // A filter whose agents are all gone shows everything again.
   const active = filters.some((f) => f.key === filter) ? filter : 'all'
-  const shown = entries.filter((e) => active === 'all' || e.source === active).sort((x, y) => y.at - x.at || x.name.localeCompare(y.name))
-  const needs = shown.filter((e) => e.state === 'needs')
-  const working = shown.filter((e) => e.state === 'working')
-  const rest = shown.filter((e) => e.state === 'idle')
+  const shown = entries.filter((e) => active === 'all' || e.source === active).sort((x, y) => RANK[x.state] - RANK[y.state] || y.at - x.at || x.name.localeCompare(y.name))
   const make = (): void => {
     Alert.alert('New', undefined, [
       { text: 'Agent', onPress: () => { open({ at: 'new' }) } },
@@ -190,13 +188,10 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
 
   return (
     <View style={{ flex: 1 }}>
-    <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='add' label='New agent, group or workflow' fill={t.accent} onPress={make} /></>} />
-    {filters.length > 2 && (
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.filters}>
-        {filters.map((f) => <Choice key={f.key} label={f.label} selected={active === f.key} onPress={() => { setFilter(f.key) }} />)}
-      </ScrollView>
-    )}
-    <ScrollView contentContainerStyle={styles.page} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
+    <Header title='Agents' subtitle={status} lead={statusDot} right={<><IconButton icon='add' label='New agent, group or workflow' color={t.accent} onPress={make} /></>} />
+    {filters.length > 2 ? <Tabs tabs={filters} active={active} onPick={setFilter} /> : <View style={[styles.rule, { backgroundColor: t.line }]} />}
+    <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load().finally(() => { setRefreshing(false) }) }} />}>
+      <View style={styles.notices}>
       {error !== null && <Note color={t.danger}>{error}</Note>}
       {found?.map(({ host, error: failed }) => failed !== null && <Note key={host.device} color={t.danger}>{hostName(host)}: {failed}</Note>)}
 
@@ -206,40 +201,36 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
           <Card>
             <Text style={[type.headline, { color: t.text }]}>No computer is hosting agents</Text>
             <Small>On a computer of yours, run this, and it shows up here within a minute:</Small>
-            <View style={[styles.command, { backgroundColor: t.bg }]}><Body mono>pai init</Body></View>
+            <View style={[styles.command, { backgroundColor: t.bg, borderColor: t.line }]}><Command>pai init</Command></View>
           </Card>
         </Section>
       )}
       {found !== null && entries.length === 0 && <Empty>No agents yet. Tap + to make one on a computer, or a group or workflow of them.</Empty>}
-
-      {needs.length > 0 && <Section title='Needs you' count={needs.length}><List>{needs.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
-      {working.length > 0 && <Section title='Working' count={working.length}><List>{working.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
-      {rest.length > 0 && <Section title={needs.length + working.length > 0 ? 'Recent' : 'Agents'}><List>{rest.map((e) => <EntryRow key={e.key} entry={e} />)}</List></Section>}
+      </View>
+      {shown.map((e) => <EntryRow key={e.key} entry={e} />)}
     </ScrollView>
     </View>
   )
 }
 
-// One row of the inbox: what it is, its latest message, and when, or a
-// dot for what needs you or is working.
+// One row of the inbox: where it stands, its name and folder, its latest
+// message, and what runs it.
 function EntryRow ({ entry: e }: { entry: Entry }): ReactNode {
   const t = useTheme()
-  const dot = e.state === 'needs' ? t.warn : e.state === 'working' ? t.accent : null
-  const label = `${e.name}, ${e.tag}${e.state === 'needs' ? ', needs you' : e.state === 'working' ? ', working' : ''}. ${e.detail}`
+  const label = [`${e.name}${e.state === 'needs' ? ', needs you' : e.state === 'working' ? ', working' : ''}`, e.tag, e.path, e.detail].filter((x) => x !== '').join('. ')
   return (
-    <Pressable onPress={e.open} accessibilityRole='button' accessibilityLabel={label} style={({ pressed }) => [styles.entry, pressed && { backgroundColor: t.pressed }]}>
-      <View style={styles.entryIcon}>
-        <Icon name={e.icon} size={22} color={t.accent} />
-        {dot !== null && <View style={[styles.dot, { backgroundColor: dot, borderColor: t.card }]} />}
-      </View>
-      <View style={{ flex: 1, gap: 2 }}>
+    <Pressable onPress={e.open} accessibilityRole='button' accessibilityLabel={label} style={({ pressed }) => [styles.entry, { borderColor: t.line, backgroundColor: pressed ? t.pressed : 'transparent' }]}>
+      <View style={styles.entryDot}><StateDot state={e.state} /></View>
+      <View style={{ flex: 1 }}>
         <View style={styles.entryHead}>
           <Text style={[type.headline, { color: t.text, flexShrink: 1 }]} numberOfLines={1}>{e.name}</Text>
-          <Text style={[type.caption, { color: t.muted, flexShrink: 0 }]}>{e.tag}</Text>
-          <View style={{ flex: 1 }} />
-          {e.state === 'needs' ? <Chip label='Needs you' tone='warn' /> : e.state === 'working' ? <Chip label='Working' tone='accent' /> : e.at > 0 ? <Text style={[type.caption, { color: t.muted }]}>{ago(e.at)}</Text> : null}
+          <Text style={[type.monoSmall, { color: t.muted, flex: 1 }]} numberOfLines={1} ellipsizeMode='head'>{e.path}</Text>
+          {e.state === 'idle'
+            ? e.at > 0 && <Text style={[type.monoSmall, { color: t.muted }]}>{since(e.at)}</Text>
+            : <Text style={[type.overline, { color: e.state === 'needs' ? t.warn : t.accent }]}>{e.state === 'needs' ? 'Needs you' : 'Working'}</Text>}
         </View>
-        <Text style={[type.caption, { color: t.muted }]} numberOfLines={2}>{e.detail}</Text>
+        {e.detail !== '' && <Text style={[type.caption, { color: t.text }]} numberOfLines={2}>{e.detail}</Text>}
+        <Text style={[type.caption, { fontSize: 12, color: t.muted }]} numberOfLines={1}>{e.tag}</Text>
       </View>
     </Pressable>
   )
@@ -257,6 +248,7 @@ function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBa
   const uses = using.length > 0 ? `It's in ${using.join(', ')}: they'll need another agent.` : undefined
   const chat = hosts.useHostChat(host.device, agent.id)
   const diff = useCallback(async () => await hosts.diff(host.device, agent.id), [host.device, agent.id])
+  const diffSize = useCallback(async () => await hosts.diffSize(host.device, agent.id), [host.device, agent.id])
   // What its notifications said is on screen now.
   useEffect(() => { clearAgent(agent.id) }, [agent.id, chat.items.length])
   // The first message is when notifications start to matter.
@@ -269,7 +261,7 @@ function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBa
     if (chat.busy || local) return
     hosts.agents(host.device).then((list) => { setResume(list.find((a) => a.id === agent.id)?.resume ?? null) }, () => {})
   }, [chat.busy, host.device, agent.id, local])
-  return <Chat title={agent.name} subtitle={`${host.info.name} · ${local ? agent.model ?? 'local' : short(agent.cwd)}`} {...chat} actions={actions} onBack={onBack} onRemove={remove} {...(uses !== undefined ? { uses } : {})} {...(local ? {} : { diff, canAlways: true, resume })} canSayWhy={agent.harness === 'claude'} />
+  return <Chat title={agent.name} subtitle={`${host.info.name}:${local ? agent.model ?? 'local' : tilde(agent.cwd, host.info.home)}`} {...chat} actions={actions} onBack={onBack} onRemove={remove} {...(uses !== undefined ? { uses } : {})} {...(local ? {} : { diff, diffSize, canAlways: true, resume })} canSayWhy={agent.harness === 'claude'} />
 }
 
 // A new agent: on one of your computers (in a folder you pick there).
@@ -381,14 +373,14 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
     <Section title='Its folder'>
       {picked !== null && !browsing && (
         <List>
-          <ListRow icon='folder-outline' title={picked.split('/').pop() || picked} detail={picked} label={`Folder ${picked}, change`} onPress={() => { setBrowsing(true) }} right={<Small color={t.accent}>Change</Small>} />
+          <ListRow icon='folder-outline' title={picked.split('/').pop() || picked} mono detail={picked} label={`Folder ${picked}, change`} onPress={() => { setBrowsing(true) }} right={<Small color={t.accent}>Change</Small>} />
         </List>
       )}
       {picked !== null && !browsing && wide(picked, home) && <Note color={t.warn}>The agent can reach everything in {picked}. A project's own folder keeps it to that project.</Note>}
       {error !== null && <Note color={t.danger}>{error}</Note>}
       {at !== null && browsing && (
         <>
-          <Small>{at.path}</Small>
+          <Body mono muted>{at.path}</Body>
           <List>
             {at.parent !== null && <ListRow key='..' icon='arrow-up' title='Up' label='Up a folder' onPress={() => { go(at.parent!) }} />}
             {at.dirs.map((d) => (
@@ -431,7 +423,7 @@ function LocalPicker ({ host, server, model, onPick }: { host: Host, server: str
         <Card key={s.url}>
           <View>
             <Body>{s.name}</Body>
-            <Small>{s.url}</Small>
+            <Body mono muted>{s.url}</Body>
           </View>
           {s.models.length === 0 && <Small>No models yet (ollama pull, or load one in LM Studio).</Small>}
           <Row>
@@ -446,18 +438,17 @@ function LocalPicker ({ host, server, model, onPick }: { host: Host, server: str
   )
 }
 
-// The end of a path, for a small label.
-function short (path: string): string {
-  const parts = path.replace(/\/$/, '').split('/')
-  return parts.slice(-2).join('/')
+// A path as a shell shows it: the home folder as ~.
+function tilde (path: string, home: string): string {
+  return path === home ? '~' : home !== '/' && path.startsWith(home + '/') ? '~' + path.slice(home.length) : path
 }
 
 const styles = StyleSheet.create({
   page: { paddingHorizontal: space.lg, paddingTop: space.sm, paddingBottom: space.xxl, gap: space.xs },
-  command: { borderRadius: radius.md, paddingHorizontal: space.md, paddingVertical: space.sm, alignSelf: 'flex-start' },
-  filters: { gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.sm },
-  entry: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, minHeight: 64 },
-  entryIcon: { width: 24, paddingTop: 1 },
-  entryHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 24 },
-  dot: { position: 'absolute', right: -3, top: -2, width: 10, height: 10, borderRadius: 5, borderWidth: 2 }
+  command: { borderRadius: radius.md, borderWidth: 1, paddingHorizontal: space.md, paddingVertical: space.sm, alignSelf: 'flex-start' },
+  rule: { height: StyleSheet.hairlineWidth * 2 },
+  notices: { paddingHorizontal: space.lg, gap: space.sm, paddingVertical: space.xs },
+  entry: { flexDirection: 'row', gap: space.md, paddingHorizontal: space.lg, paddingVertical: space.md, borderBottomWidth: StyleSheet.hairlineWidth * 2 },
+  entryDot: { height: 22, justifyContent: 'center' },
+  entryHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 22 }
 })

@@ -5,7 +5,8 @@
 export type ChatItem =
   | { key: string, kind: 'user', text: string }
   | { key: string, kind: 'reply', text: string, live: boolean }
-  | { key: string, kind: 'tool', name: string, summary: string, input: string, result: { ok: boolean, text: string } | null }
+  // `stopped`: its turn ended before it had a result.
+  | { key: string, kind: 'tool', name: string, summary: string, input: string, result: { ok: boolean, text: string } | null, stopped: boolean }
   | { key: string, kind: 'approval', id: string, tool: string, summary: string, input: string, state: 'waiting' | 'allowed' | 'denied' | 'expired' }
   // A question the agent asks (pick an option, or say something else), or
   // its plan, for the person's go-ahead.
@@ -71,11 +72,11 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
         items.push({ key, kind: 'reply', text: e.text, live: false })
         break
       }
-      case 'tool': items.push({ key: `tool-${e.toolId}`, kind: 'tool', name: e.name, summary: e.summary, input: e.input, result: null }); break
+      case 'tool': items.push({ key: `tool-${e.toolId}`, kind: 'tool', name: e.name, summary: e.summary, input: e.input, result: null, stopped: false }); break
       case 'toolResult': {
         const at = items.findIndex((i) => i.key === `tool-${e.toolId}`)
         const cur = items[at]
-        if (cur?.kind === 'tool') items[at] = { ...cur, result: { ok: e.ok, text: e.text } }
+        if (cur?.kind === 'tool') items[at] = { ...cur, result: { ok: e.ok, text: e.text }, stopped: false }
         break
       }
       case 'approval': items.push({ key: `approval-${e.approvalId}`, kind: 'approval', id: e.approvalId, tool: e.tool, summary: e.summary, input: e.input, state: 'waiting' }); break
@@ -94,10 +95,12 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
       }
       case 'suggest': items.push({ key, kind: 'suggest', items: e.items }); break
       case 'done': {
-        // A request or question nobody answered went with the turn.
+        // A request or question nobody answered went with the turn, and
+        // so did a tool call still going.
         for (let i = 0; i < items.length; i++) {
           const cur = items[i]
           if ((cur?.kind === 'approval' || cur?.kind === 'question') && cur.state === 'waiting') items[i] = { ...cur, state: 'expired' }
+          else if (cur?.kind === 'tool' && cur.result === null) items[i] = { ...cur, stopped: true }
         }
         const at = live()
         const cur = items[at]

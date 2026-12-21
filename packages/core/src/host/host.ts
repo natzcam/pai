@@ -124,6 +124,24 @@ const MAX_UNTRACKED = 40_000
 const NOTIFY_AFTER = 15_000
 const MAX_PHONES = 16
 
+// A file an agent changed.
+interface ChangedFile { path: string, status: string, patch: string, added: number | null, removed: number | null }
+
+// The lines one file's git patch adds and removes.
+function countLines (patch: string): { added: number | null, removed: number | null } {
+  let added = 0
+  let removed = 0
+  let inHunk = false
+  for (const l of patch.split('\n')) {
+    if (l.startsWith('@@')) inHunk = true
+    else if (!inHunk) {
+      if (l.startsWith('Binary files ')) return { added: null, removed: null }
+    } else if (l.startsWith('+')) added++
+    else if (l.startsWith('-')) removed++
+  }
+  return { added, removed }
+}
+
 interface Pending { agent: string, tool: string, resolve: (v: Verdict) => void }
 interface Question { agent: string, resolve: (text: string | null) => void }
 // What the list shows of an agent's chat: its latest message.
@@ -250,6 +268,7 @@ export class Host {
       case 'Approve': this.approve(str(p, 'approvalId'), p.allow === true, { always: p.always === true, ...(optString(p, 'message') !== undefined ? { message: optString(p, 'message')! } : {}) }); return {}
       case 'Answer': this.answer(str(p, 'questionId'), str(p, 'text', MAX_TEXT)); return {}
       case 'Diff': return await this.diff(str(p, 'agent'))
+      case 'DiffSize': return await this.diffSize(str(p, 'agent'))
       case 'SetPush': await this.setPush(device, p.token === null ? null : str(p, 'token', 200)); return {}
     }
     throw PaiRpcError.unsupported(method)
@@ -505,8 +524,9 @@ export class Host {
   }
 
   // What the agent changed in its folder: git's view of the working tree
-  // (changes against HEAD, and new files), per file.
-  async diff (id: string): Promise<{ git: boolean, files: Array<{ path: string, status: string, patch: string }>, truncated: boolean }> {
+  // (changes against HEAD, and new files), per file, with how many lines
+  // each adds and removes (null: nothing to count, as in a binary file).
+  async diff (id: string): Promise<{ git: boolean, files: ChangedFile[], truncated: boolean }> {
     const a = this.#agent(id)
     if (a.harness === 'local') throw PaiRpcError.invalidParams('A local model works in no folder', 'agent')
     const git = async (...args: string[]): Promise<string> => await new Promise((resolve, reject) => {
@@ -533,7 +553,7 @@ export class Host {
     }
     const hasHead = await git('rev-parse', '--verify', 'HEAD').then(() => true, () => false)
     const patch = hasHead ? await git('diff', 'HEAD', '--no-color', '--relative', '--', '.') : await git('diff', '--cached', '--no-color', '--relative', '--', '.')
-    const files: Array<{ path: string, status: string, patch: string }> = []
+    const files: ChangedFile[] = []
     let size = 0
     let truncated = false
     for (const chunk of patch.split(/^(?=diff --git )/m)) {
@@ -542,24 +562,44 @@ export class Host {
       const path = m?.[2] ?? '?'
       if (size + chunk.length > MAX_DIFF) { truncated = true; break }
       size += chunk.length
-      files.push({ path, status: status.get(path) ?? 'M', patch: chunk })
+      files.push({ path, status: status.get(path) ?? 'M', patch: chunk, ...countLines(chunk) })
     }
     for (const [path, st] of status) {
       if (st !== '??' || truncated) continue
       let body = ''
+      let added: number | null = null
       try {
         const file = join(a.cwd, path)
         if ((await stat(file)).size > MAX_UNTRACKED) body = '(too big to show)\n'
-        else body = (await readFile(file, 'utf-8')).split('\n').map((l) => `+${l}`).join('\n')
+        else {
+          const lines = (await readFile(file, 'utf-8')).split('\n')
+          body = lines.map((l) => `+${l}`).join('\n')
+          // What follows the last newline is a line only if there's any.
+          added = lines.at(-1) === '' ? lines.length - 1 : lines.length
+        }
       } catch {
         body = '(unreadable)\n'
       }
       const chunk = `new file ${path}\n${body}`
       if (size + chunk.length > MAX_DIFF) { truncated = true; break }
       size += chunk.length
-      files.push({ path, status: 'new', patch: chunk })
+      files.push({ path, status: 'new', patch: chunk, added, removed: added === null ? null : 0 })
     }
     return { git: true, files, truncated }
+  }
+
+  // How much it changed, without the patches: null when that can't be
+  // said in full (some of it can't be counted, or doesn't fit in a diff).
+  async diffSize (id: string): Promise<{ size: { added: number, removed: number } | null }> {
+    const d = await this.diff(id)
+    if (!d.git || d.truncated) return { size: null }
+    const size = { added: 0, removed: 0 }
+    for (const f of d.files) {
+      if (f.added === null || f.removed === null) return { size: null }
+      size.added += f.added
+      size.removed += f.removed
+    }
+    return { size }
   }
 
   // ---- notifications ----
