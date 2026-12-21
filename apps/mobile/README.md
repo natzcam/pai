@@ -1,7 +1,7 @@
 # pai on the phone
 
-Where you run your agents: Claude Code and Codex agents and local models
-on your computers, each a chat
+Where you run your agents: Claude Code, Codex and Antigravity agents and
+local models on your computers, each a chat
 where you see every tool call, answer what it asks permission for, and
 read what it changed. The phone is another device of your identity
 (`pai device invite`, then the code in the app), so it acts as you, with
@@ -25,8 +25,8 @@ it over the worklet's IPC.
    running while the phone joins (it hands the phone your identity).
 3. **Agents** lists your agents. A computer running `pai daemon` (`pai
    init` sets it up) shows up there
-   with its agents; New agent makes one on it. Claude Code or Codex works
-   in any folder you pick on it, with a model, instructions and what it may do on
+   with its agents; New agent makes one on it. Claude Code, Codex or
+   Antigravity works in any folder you pick on it, with a model, instructions and what it may do on
    its own (ask me, edits are fine, read only); a local model is one the
    computer's Ollama or LM Studio serves (the app lists them), which only
    talks. Its chat streams the reply and each tool call (tap one for its

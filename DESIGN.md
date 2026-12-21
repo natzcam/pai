@@ -1,7 +1,8 @@
 # pai design
 
 pai lets a person run their coding agents from their phone. The agents
-run on the person's own computers (Claude Code, Codex, local models); the
+run on the person's own computers (Claude Code, Codex, Antigravity, local
+models); the
 phone starts them, chats with them, approves what
 they do and reads what they changed. Phone and computers are devices of
 one identity, and talk directly, peer to peer, over Holepunch.
@@ -9,8 +10,8 @@ one identity, and talk directly, peer to peer, over Holepunch.
 ## Goals and non-goals
 
 - **Many agents, one place.** Vendors' apps drive their own agent; pai
-  drives Claude Code, Codex and local models side by side, each with its
-  own login, on the person's own machines.
+  drives Claude Code, Codex, Antigravity and local models side by side,
+  each with its own login, on the person's own machines.
 - **No servers of pai's.** Devices find and reach each other over the
   HyperDHT, through home routers. Notifications go through Expo Push,
   which the computer calls itself.
@@ -28,7 +29,7 @@ phone (Expo app)
 computer: pai daemon            │  identity proof, then JSON-RPC
   └─ Pai (node.ts) ─────────────┘
        └─ Host (host/): agents, their chats, approvals, diffs, pushes
-            └─ a driver per harness: claude.ts, codex.ts, local.ts
+            └─ a driver per harness: claude.ts, codex.ts, antigravity.ts, local.ts
 ```
 
 One device is one `Pai` (`packages/core/src/node.ts`): a folder (its key
@@ -123,6 +124,14 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
     the experimental API). A thread Codex no longer
     has fails the turn, and the next message starts a new one; a resume
     that fails otherwise keeps it.
+  - `antigravity` (`antigravity.ts`): `agy acp`, the Agent Client Protocol
+    over stdio. A turn starts the server, resumes the agent's conversation
+    (`session/resume`) or starts one in its folder (`session/new`), sets
+    its mode and model, runs `session/prompt`, and stops the server. The
+    instructions are appended to the system prompt. Its permission
+    requests go to the person as tools `shell` and `edit`, or by the
+    tool's name. A conversation that `session/load` says isn't there fails
+    the turn, and the next message starts a new one.
   - `local` (`local.ts`): a model behind an OpenAI-compatible API on the
     host (Ollama at `127.0.0.1:11434/v1`, LM Studio at `:1234/v1`, or a
     URL given), streamed from `/chat/completions`. It has no tools and no
@@ -135,7 +144,22 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   only read, and never asks). For Claude Code: `default`, `acceptEdits`,
   and `dontAsk` with only Read, Grep and Glob. For Codex: approval policy
   `untrusted` in a `read-only` sandbox, `untrusted` in `workspace-write`,
-  and `never` in `read-only`. A local agent is always `read`.
+  and `never` in `read-only`. For Antigravity: `default`, or
+  `accept-edits` for `edits`, held to the mode by pai's **gate**
+  (`antigravity-gate.ts`), as `default` alone lets edits through. The gate
+  is a `PreToolUse` hook in `host/antigravity`, a folder the turn adds
+  with `--add-dir`, so it's in neither the person's settings nor their
+  project. It sees every call and makes it ask (`force_ask`, which the
+  person's own rules and a project's hooks don't override), refuses it,
+  or lets it be. Commands that only read, in the folder, go ahead in every
+  mode, as Antigravity lists and searches with commands. Edits outside the folder, to `.git`,
+  `.agents` and the like, and to paths it can't be sure of (a `file:`
+  address, a `..`) ask every time (`once` on the `approval`), even when
+  the person always allows edits. Antigravity runs a call whose hook
+  failed, so the gate logs each call with its answer, and the turn stops
+  at a call it didn't see or that ran without the yes it wanted. An agy
+  before 1.5.30, which didn't heed every hook, is refused. A permission request answered no ends Antigravity's turn there,
+  so what a `read` agent may not do the gate refuses itself, with why. A local agent is always `read`.
 - **A turn** (`Send`) runs one at a time per agent. Its output becomes
   **events**: `user`, `delta` (the reply as it streams), `reply` (each
   whole message), `tool` and `toolResult`, `approval` and `decided`
@@ -145,8 +169,9 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   so a `Send` right after it is taken; a new chat during a turn is
   `cleared` after that turn's `done`. `Stop` ends the turn: Claude Code
   and a local request are cut off; a Codex turn is interrupted
-  (`turn/interrupt`, so the thread stays whole) and its server killed if
-  it hasn't ended within 5 s. The harnesses get only `ENV_KEEP` of the
+  (`turn/interrupt`, so the thread stays whole), an Antigravity one
+  cancelled (`session/cancel`), and its server killed if it hasn't ended
+  within 5 s. The harnesses get only `ENV_KEEP` of the
   daemon's environment, and, with `--claude-config`, Claude Code its own
   config folder, so the agents don't run the person's own hooks and
   CLAUDE.md.
@@ -169,10 +194,13 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   `question` and wait for `Answer {questionId, text}` (the turn's end
   answers null); the last emits `suggest` and returns at once. The agent
   is told about them (`PAI_GUIDE`: Claude Code's appended system prompt,
-  Codex's developer instructions). Claude Code gets them from the same
-  MCP server as `approve` (with `PAI_HOST_TOOLS` set), allowed up front,
-  and its own `AskUserQuestion` is off; Codex as dynamic tools. Neither
-  shows them as tool steps. A group's or a workflow's turn doesn't get
+  Codex's developer instructions, Antigravity's appended system prompt).
+  Claude Code gets them from the same MCP server as `approve` (with
+  `PAI_HOST_TOOLS` set), allowed up front, and its own `AskUserQuestion`
+  is off; Antigravity from that server too, its own `ask_question` refused
+  by the gate (it gives a tool 3 minutes, so the question is asked while
+  it waits for permission to call the tool, which then returns the
+  answer); Codex as dynamic tools. None shows them as tool steps. A group's or a workflow's turn doesn't get
   them. The phone shows a question or plan in the panel an approval
   takes, and suggestions as buttons over the composer that only fill it.
 - **What the phone lists** (`Agents`): each agent with whether it's
@@ -180,7 +208,7 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
   questions), its chat's latest message (`last`, read back from the end
   of its chat file at start), and `resume`, the command that goes on with
   its conversation in a terminal on the computer (`claude --resume`, with
-  the agents' config folder, or `codex resume`).
+  the agents' config folder, `codex resume`, or `agy --conversation`).
 - **Reading events:** every event gets a sequence number; the host keeps the
   last 4000 in memory, and the lasting ones (all but `delta`) per agent in
   `host/chats/<id>.jsonl`. `Events {after, wait, epoch, watching}` is a
@@ -279,7 +307,7 @@ mode 600), `setup.json` (how the daemon hosts: the agents'
 Claude Code config folder), `host/`, and while the daemon runs
 `daemon.json` and `daemon-token`. `pai init` makes the identity or, with
 `--device <code>`, joins one. At a terminal it first shows what it finds
-(`cli/detect.ts`: `claude` and `codex` on the PATH, Ollama, LM Studio and
+(`cli/detect.ts`: `claude`, `codex` and `agy` on the PATH, Ollama, LM Studio and
 other OpenAI-compatible servers at their usual ports, and well-known
 coding agents pai has no driver for), asks for the name and
 the Claude Code config folder, keeps them in `setup.json`, and then runs
@@ -319,9 +347,11 @@ packages/core/src/
   host/turn.ts          what a turn's driver gets and gives back
   host/claude.ts        a Claude Code turn (claude -p)
   host/codex.ts         a Codex turn (codex app-server)
+  host/antigravity.ts   an Antigravity turn (agy acp)
+  host/antigravity-gate.ts  the hook its tool calls go through
   host/local.ts         a local model's turn (an OpenAI-compatible API)
   host/push.ts          notifications through Expo Push
-  host/approver.ts      the MCP server Claude Code agents ask: approvals and pai's tools
+  host/approver.ts      the MCP server Claude Code and Antigravity agents ask: approvals and pai's tools
   host/pai-tools.ts     pai's own tools: ask_user, propose_plan, suggest_next
   host/methods.ts       the host's method names
   work/                 the work base: groups, workflows and jobs (state.ts), and the worker that runs a computer's jobs
@@ -337,6 +367,7 @@ packages/config/        the shared tsconfig
 ## Limits
 
 One session per agent, shared by its 1:1 chat and its groups and
-workflows; a workflow is a chain (no branches or parallel steps); a Codex agent's cost isn't
-known; a local agent has no tools; a computer must be on and running
+workflows; a workflow is a chain (no branches or parallel steps); a Codex or Antigravity
+agent's cost isn't known; Antigravity runs with the person's own settings
+and hooks; a local agent has no tools; a computer must be on and running
 `pai daemon` for its agents to run.

@@ -40,8 +40,8 @@ Set up this computer (once)
                               with a code from \`pai device invite\` on one
                               of your running devices
                               At a terminal, init shows the agents it finds
-                              here (Claude Code, Codex, Ollama, LM Studio,
-                              ...), asks for the agents' Claude Code config
+                              here (Claude Code, Codex, Antigravity,
+                              Ollama, LM Studio, ...), asks for the agents' Claude Code config
                               folder, keeps that for \`pai daemon\`, and
                               starts it: in the
                               background (it starts again after a crash and
@@ -65,9 +65,9 @@ Your devices (through the running daemon)
                               agents, devices, network, service
 
 Run it
-  daemon                      host agents for your phone: Claude Code and
-                              Codex in any folder you pick in the app, and
-                              local models (Ollama, LM Studio)
+  daemon                      host agents for your phone: Claude Code,
+                              Codex and Antigravity in any folder you pick
+                              in the app, and local models (Ollama, LM Studio)
          [--claude-config <dir>]
                               the agents' own Claude Code config folder, so
                               they don't use your settings, hooks and

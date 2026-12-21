@@ -118,7 +118,7 @@ describe('pai', () => {
     const cwd = await tempdir('cwd')
     const home = join(await tempdir('home'), 'pai')
     const bin = await tempdir('bin')
-    for (const b of ['claude', 'gemini']) {
+    for (const b of ['claude', 'agy', 'gemini']) {
       await writeFile(join(bin, b), '#!/bin/sh\n')
       await chmod(join(bin, b), 0o755)
     }
@@ -128,6 +128,7 @@ describe('pai', () => {
     await waitFor(() => init.out().includes('hosting agents'), 20_000, 'daemon up')
     expect(init.out()).toMatch(/✓ Claude Code +claude/)
     expect(init.out()).toMatch(/· Codex +not found/)
+    expect(init.out()).toMatch(/✓ Antigravity +agy/)
     expect(init.out()).toMatch(/not supported by pai yet: Gemini CLI/)
     expect(init.out()).not.toMatch(/[Ff]olders the agents/)
     expect(init.out()).toMatch(/CLAUDE_CONFIG_DIR=.*agents-claude claude/)

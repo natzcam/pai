@@ -14,6 +14,7 @@ import { useTestnet, waitFor } from './helpers.js'
 const FAKE_CLAUDE = new URL('./fake-claude.cjs', import.meta.url)
 // And for codex app-server.
 const FAKE_CODEX = new URL('./fake-codex.cjs', import.meta.url)
+const FAKE_AGY = new URL('./fake-agy.cjs', import.meta.url)
 
 // A server that answers `handle`, on a free port, closed after the test.
 async function serve (handle: (req: IncomingMessage, body: string, res: ServerResponse) => void): Promise<{ url: string, close: () => Promise<void> }> {
@@ -33,7 +34,7 @@ describe('a host', () => {
     const storage = await tempdir('host')
     const root = await tempdir('work')
     const bins: Record<string, string> = {}
-    for (const [name, from] of [['claude', FAKE_CLAUDE], ['codex', FAKE_CODEX]] as const) {
+    for (const [name, from] of [['claude', FAKE_CLAUDE], ['codex', FAKE_CODEX], ['antigravity', FAKE_AGY]] as const) {
       bins[name] = join(storage, name)
       await writeFile(bins[name], await readFile(from))
       await chmod(bins[name], 0o755)
@@ -79,7 +80,7 @@ describe('a host', () => {
       expect(relative.cwd).toBe(join(root, 'app'))
       await h.deleteAgent(anywhere.id)
       await h.deleteAgent(relative.id)
-      await expect(h.createAgent({ name: 'x', cwd: root, harness: 'agy' })).rejects.toThrow(/runs one of claude, codex, local/)
+      await expect(h.createAgent({ name: 'x', cwd: root, harness: 'gemini' })).rejects.toThrow(/runs one of claude, codex, antigravity, local/)
 
       const a = await h.createAgent({ name: 'coder', cwd: join(root, 'app'), instructions: 'Be brief.' })
       expect(a).toMatchObject({ harness: 'claude', mode: 'ask', session: null })
@@ -336,11 +337,162 @@ describe('a host', () => {
     }
   }, 60_000)
 
-  it('asks the person through pai\'s tools, for Claude Code and Codex alike, and offers next steps', async () => {
+  it('runs an Antigravity agent through agy acp: chat, resume, approvals, stop, modes', async () => {
+    const { host: h, root } = await host()
+    let seq = 0
+    const turn = async (text: string, answer?: boolean, always = false): Promise<HostEvent[]> => {
+      h.send(id, text)
+      let events: HostEvent[] = []
+      if (answer !== undefined) {
+        events = await until(h, seq, (e) => e.kind === 'approval')
+        const ask = events.find((e) => e.kind === 'approval')!
+        if (ask.kind !== 'approval') throw new Error()
+        h.approve(ask.approvalId, answer, { always })
+        seq = events.at(-1)!.seq
+      }
+      events = [...events, ...await until(h, seq, (e) => e.kind === 'done')]
+      seq = events.at(-1)!.seq
+      return events
+    }
+    const reply = (events: HostEvent[]): string | undefined => events.flatMap((e) => e.kind === 'reply' ? [e.text] : []).at(-1)
+    let id = ''
+    try {
+      expect((await h.info()).harnesses.find((x) => x.name === 'antigravity')).toMatchObject({ installed: true })
+      id = (await h.createAgent({ name: 'ag', harness: 'antigravity', cwd: root, instructions: 'Be brief.' })).id
+
+      // The reply streams, then stands whole; the next turn resumes.
+      let events = await turn('hi')
+      expect(events.map((e) => e.kind)).toEqual(['user', 'delta', 'delta', 'reply', 'done'])
+      expect(reply(events)).toMatch(/^said: Be brief\.\n\nThe person follows .* \/ hi$/s)
+      expect(events.at(-1)).toMatchObject({ ok: true, cost: null })
+      const session = h.agents()[0]!.session
+      expect(session).toMatch(/^c-/)
+      expect(reply(await turn('more'))).toMatch(/more \(resumed\)$/)
+      expect(h.agents()[0]!.session).toBe(session)
+
+      // Commands and edits wait for the person; a look around doesn't.
+      events = await turn('shell', false)
+      expect(events.find((e) => e.kind === 'approval')).toMatchObject({ tool: 'shell', summary: 'rm -rf build' })
+      expect(events.find((e) => e.kind === 'tool')).toMatchObject({ name: 'shell', summary: 'rm -rf build' })
+      expect(events.find((e) => e.kind === 'toolResult')).toMatchObject({ ok: false })
+      expect(reply(events)).toBe('I was told no.')
+      expect(events.at(-1)).toMatchObject({ ok: true })
+      events = await turn('edit', true)
+      expect(events.find((e) => e.kind === 'approval')).toMatchObject({ tool: 'edit', summary: join(root, 'out.txt') })
+      expect(reply(events)).toBe('Wrote out.txt.')
+      events = await turn('look')
+      expect(events.some((e) => e.kind === 'approval')).toBe(false)
+      expect(reply(events)).toBe('saw: files')
+      events = await turn('shell', true, true)
+      expect(events.find((e) => e.kind === 'toolResult')).toMatchObject({ ok: true, text: 'removed\n' })
+      events = await turn('shell')
+      expect(events.some((e) => e.kind === 'approval')).toBe(false)
+      expect(reply(events)).toBe('I ran it.')
+
+      // A subagent's calls go the same way.
+      expect(reply(await turn('helper'))).toBe('It ran it.')
+
+      // What's always allowed doesn't cover an edit that changes what runs
+      // later: it asks every time.
+      await h.updateAgent(id, { allowed: ['shell', 'edit'] })
+      expect((await turn('edit')).some((e) => e.kind === 'approval')).toBe(false)
+      events = await turn('hooks', true, true)
+      expect(events.find((e) => e.kind === 'approval')).toMatchObject({ tool: 'edit', once: true })
+      expect(events.find((e) => e.kind === 'decided')).toMatchObject({ allow: true, always: false })
+      expect(reply(await turn('hooks', false))).toBe('I was told no.')
+      await h.updateAgent(id, { allowed: ['shell'] })
+
+      // Stopping while it asks answers the request, so the turn ends well.
+      const asking = until(h, seq, (e) => e.kind === 'approval')
+      const ends = turn('edit')
+      await asking
+      const at = Date.now()
+      h.stop(id)
+      expect((await ends).at(-1)).toMatchObject({ ok: false, why: 'Stopped' })
+      expect(Date.now() - at).toBeLessThan(3000)
+
+      // Edits are fine: they go ahead. Read only: nothing changes, and
+      // nothing asks.
+      await h.updateAgent(id, { mode: 'edits', model: 'gemini' })
+      events = await turn('edit')
+      expect(events.some((e) => e.kind === 'approval')).toBe(false)
+      expect(JSON.parse(reply(await turn('flags'))!)).toEqual({ mode: 'accept-edits', model: 'gemini', cwd: root, servers: ['pai_host'] })
+      await h.updateAgent(id, { mode: 'read' })
+      expect(reply(await turn('look'))).toBe('saw: files')
+      for (const text of ['edit', 'shell', 'outside']) {
+        events = await turn(text)
+        expect(events.some((e) => e.kind === 'approval')).toBe(false)
+        expect(reply(events)).toBe('I was told no.')
+      }
+      await h.updateAgent(id, { mode: 'ask' })
+      expect(reply(await turn('outside', true))).toBe('I read it.')
+
+      // A call the gate never saw stops the turn.
+      events = await turn('sneak')
+      expect(events.at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('ran write_file without checking with pai') })
+
+      // So does one that ran without the yes the gate wanted.
+      events = await turn('deaf')
+      expect(events.at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('ran write_file without checking with pai') })
+
+      // A request it gave up on stops asking.
+      await h.updateAgent(id, { allowed: [] })
+      events = await turn('hasty')
+      const hasty = events.find((e) => e.kind === 'approval')
+      expect(hasty?.kind === 'approval' && JSON.parse(hasty.input)).toEqual({ note: 'Runs in /elsewhere.', cwd: '/elsewhere', command: 'touch x' })
+      expect(events.find((e) => e.kind === 'decided')).toMatchObject({ allow: false, gone: true })
+      expect(reply(events)).toBe('Nobody said.')
+      events = await turn('impatient')
+      expect(events.find((e) => e.kind === 'answered')).toMatchObject({ text: null })
+      expect(reply(events)).toBe('Nobody said.')
+
+      // Stopping cancels the turn; the conversation stays.
+      const stopped = turn('sleep')
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      h.stop(id)
+      expect((await stopped).at(-1)).toMatchObject({ ok: false, why: 'Stopped' })
+      expect(h.agents()[0]!.session).toBe(session)
+
+      // What fails says why; a conversation that's gone starts over.
+      expect((await turn('fail')).at(-1)).toMatchObject({ ok: false, why: 'out of quota' })
+      await h.updateAgent(id, { model: 'nope' })
+      expect((await turn('hi')).at(-1)).toMatchObject({ ok: false, why: 'Unknown model ID: nope' })
+      await h.updateAgent(id, { model: null })
+      ;(h.agents()[0] as { session: string }).session = 'flaky'
+      expect((await turn('hi')).at(-1)).toMatchObject({ ok: false, why: 'disk trouble' })
+      expect(h.agents()[0]!.session).toBe('flaky')
+      ;(h.agents()[0] as { session: string }).session = 'gone'
+      expect((await turn('hi')).at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('next message starts a new one') })
+      expect(h.agents()[0]!.session).toBeNull()
+      // A conversation that never got its first message isn't kept.
+      await h.serve('pai/host/NewChat', { agent: id })
+      await h.updateAgent(id, { model: 'nope' })
+      expect((await turn('hi')).at(-1)).toMatchObject({ ok: false, why: 'Unknown model ID: nope' })
+      expect(h.agents()[0]!.session).toBeNull()
+      await h.updateAgent(id, { model: null })
+      seq = (await h.events(0, 0)).seq
+      expect((await turn('hi')).at(-1)).toMatchObject({ ok: true })
+    } finally {
+      await h.close()
+    }
+  }, 60_000)
+
+  it('won\'t run an agy too old to do what the gate says', async () => {
+    const { host: h, root } = await host({ env: { PATH: process.env.PATH, HOME: '/old' } })
+    try {
+      const a = await h.createAgent({ name: 'ag', harness: 'antigravity', cwd: root })
+      h.send(a.id, 'hi')
+      expect((await until(h, 0, (e) => e.kind === 'done')).at(-1)).toMatchObject({ ok: false, why: expect.stringContaining('1.5.29 on this computer is too old') })
+    } finally {
+      await h.close()
+    }
+  }, 30_000)
+
+  it('asks the person through pai\'s tools, whatever runs the agent, and offers next steps', async () => {
     const { host: h, root, storage } = await host()
     const view = async (id: string): Promise<any> => ((await h.serve('pai/host/Agents', {})) as { agents: any[] }).agents.find((x) => x.id === id)
     try {
-      for (const harness of ['claude', 'codex'] as const) {
+      for (const harness of ['claude', 'codex', 'antigravity'] as const) {
         const a = await h.createAgent({ name: harness, harness, cwd: root })
         let seq = (await h.events(0, 0)).seq
         h.send(a.id, 'choose')
@@ -362,12 +514,12 @@ describe('a host', () => {
         }
         events = await until(h, seq, (e) => e.kind === 'done')
         expect(events.filter((e) => e.kind === 'answered').map((e) => e.kind === 'answered' && e.text)).toEqual(harness === 'codex' ? ['B', 'Teal'] : ['B'])
-        expect(events.find((e) => e.kind === 'suggest')).toMatchObject({ items: [harness === 'codex' ? { label: 'Commit', text: 'Commit this.' } : { label: 'Run the tests', text: 'Run the tests, please.' }] })
+        expect(events.find((e) => e.kind === 'suggest')).toMatchObject({ items: [harness === 'claude' ? { label: 'Run the tests', text: 'Run the tests, please.' } : { label: 'Commit', text: 'Commit this.' }] })
         // A secret Codex asks for isn't asked on the phone.
         expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: `got: The person answered: B${harness === 'codex' ? ' / Teal / key: 0' : ''}` })
         const v = await view(a.id)
         expect(v).toMatchObject({ waiting: 0, last: { text: expect.stringMatching(/^got: /) } })
-        expect(v.resume).toBe(harness === 'claude' ? `cd ${root} && claude --resume ${v.session}` : `cd ${root} && codex resume ${v.session}`)
+        expect(v.resume).toBe(`cd ${root} && ${{ claude: 'claude --resume', codex: 'codex resume', antigravity: 'agy --conversation' }[harness]} ${v.session}`)
 
         // A question still open when the turn stops goes unanswered.
         seq = events.at(-1)!.seq
@@ -395,7 +547,7 @@ describe('a host', () => {
     await again.open()
     try {
       const listed = ((await again.serve('pai/host/Agents', {})) as { agents: any[] }).agents
-      expect(listed.map((x) => x.last?.text)).toEqual(['Which one?', 'heard: 0'])
+      expect(listed.map((x) => x.last?.text)).toEqual(['Which one?', 'heard: 0', 'Which one?'])
     } finally {
       await again.close()
     }

@@ -33,6 +33,7 @@ const MODES: Array<{ mode: AgentMode, label: string, about: string }> = [
 const HARNESSES: Array<{ harness: Harness, label: string, about: string }> = [
   { harness: 'claude', label: 'Claude Code', about: 'Works in a folder, with its tools.' },
   { harness: 'codex', label: 'Codex', about: 'Works in a folder, in Codex’s sandbox.' },
+  { harness: 'antigravity', label: 'Antigravity', about: 'Google’s agent: works in a folder, with its tools.' },
   { harness: 'local', label: 'Local model', about: 'A model on the computer (Ollama, LM Studio): it only talks, with no tools.' }
 ]
 
@@ -114,7 +115,7 @@ interface Entry {
   open: () => void
 }
 
-const HARNESS_LABEL: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', local: 'Local model' }
+const HARNESS_LABEL: Record<Harness, string> = { claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', local: 'Local model' }
 const RANK: Record<Entry['state'], number> = { needs: 0, working: 1, idle: 2 }
 
 // Every agent in one list, whichever computer it's on, sorted by
@@ -255,7 +256,7 @@ function HostChat ({ host, agent, onBack }: { host: Host, agent: HostAgent, onBa
   const actions = { ...chat.actions, send: async (text: string) => { await chat.actions.send(text); void ensureNotificationPermission() } }
   const local = agent.harness === 'local'
   // How to go on with it on the computer: its conversation, after a turn.
-  // (A no with what to do instead reaches Claude Code; Codex takes a plain no.)
+  // (A no with what to do instead reaches Claude Code; the others take a plain no.)
   const [resume, setResume] = useState(agent.resume)
   useEffect(() => {
     if (chat.busy || local) return
@@ -317,7 +318,7 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
               <ListRow key={h.harness} title={h.label} detail={h.about} selected={harness === h.harness} onPress={() => { setHarness(h.harness); setModel('') }} />
             ))}
           </List>
-          {harness !== 'local' && !where.info.harnesses.some((h) => h.name === harness && h.installed) && <Note color={t.warn}>{harness === 'codex' ? 'Codex' : 'Claude Code'} isn’t installed on {where.info.name} (or isn’t on its PATH).</Note>}
+          {harness !== 'local' && !where.info.harnesses.some((h) => h.name === harness && h.installed) && <Note color={t.warn}>{HARNESS_LABEL[harness]} isn’t installed on {where.info.name} (or isn’t on its PATH).</Note>}
         </Section>
       )}
 
@@ -328,7 +329,7 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
         <>
           <Section title='The agent'>
             <Field value={name} onChangeText={setName} placeholder='Name (say, coder)' accessibilityLabel='Agent name' autoCapitalize='none' />
-            {harness !== 'local' && <Field value={model} onChangeText={setModel} placeholder={harness === 'codex' ? 'Model (default: Codex’s own)' : 'Model (default: Claude Code’s own)'} accessibilityLabel='Model' autoCapitalize='none' autoCorrect={false} />}
+            {harness !== 'local' && <Field value={model} onChangeText={setModel} placeholder={`Model (default: ${HARNESS_LABEL[harness]}’s own)`} accessibilityLabel='Model' autoCapitalize='none' autoCorrect={false} />}
             <Field value={instructions} onChangeText={setInstructions} placeholder='Instructions, said at the start of each chat (optional)' accessibilityLabel='Instructions' multiline />
           </Section>
           {harness !== 'local' && <Section title='What it may do on its own'>

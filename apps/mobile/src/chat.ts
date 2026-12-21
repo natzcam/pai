@@ -7,7 +7,7 @@ export type ChatItem =
   | { key: string, kind: 'reply', text: string, live: boolean }
   // `stopped`: its turn ended before it had a result.
   | { key: string, kind: 'tool', name: string, summary: string, input: string, result: { ok: boolean, text: string } | null, stopped: boolean }
-  | { key: string, kind: 'approval', id: string, tool: string, summary: string, input: string, state: 'waiting' | 'allowed' | 'denied' | 'expired' }
+  | { key: string, kind: 'approval', id: string, tool: string, summary: string, input: string, once?: boolean, state: 'waiting' | 'allowed' | 'denied' | 'expired' }
   // A question the agent asks (pick an option, or say something else), or
   // its plan, for the person's go-ahead.
   | { key: string, kind: 'question', id: string, form: 'question' | 'plan', text: string, options: Option[], other: boolean, steps: string[], state: 'waiting' | 'answered' | 'expired', answer: string | null }
@@ -38,7 +38,7 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'reply', text: string }
   | { kind: 'tool', toolId: string, name: string, summary: string, input: string }
   | { kind: 'toolResult', toolId: string, ok: boolean, text: string }
-  | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string }
+  | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string, once?: boolean }
   // `gone`: the request was withdrawn, not answered.
   | { kind: 'decided', approvalId: string, allow: boolean, always: boolean, gone?: boolean }
   | { kind: 'question', questionId: string, form: 'question' | 'plan', text: string, options: Option[], other: boolean, steps: string[] }
@@ -79,7 +79,7 @@ export function hostItems (events: HostEvent[], before: ChatItem[] = []): ChatIt
         if (cur?.kind === 'tool') items[at] = { ...cur, result: { ok: e.ok, text: e.text }, stopped: false }
         break
       }
-      case 'approval': items.push({ key: `approval-${e.approvalId}`, kind: 'approval', id: e.approvalId, tool: e.tool, summary: e.summary, input: e.input, state: 'waiting' }); break
+      case 'approval': items.push({ key: `approval-${e.approvalId}`, kind: 'approval', id: e.approvalId, tool: e.tool, summary: e.summary, input: e.input, ...(e.once === true ? { once: true } : {}), state: 'waiting' }); break
       case 'decided': {
         const at = items.findIndex((i) => i.key === `approval-${e.approvalId}`)
         const cur = items[at]

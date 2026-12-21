@@ -21,8 +21,8 @@ export interface Host { device: string, name: string | null, info: HostInfo }
 export interface Folders { path: string, parent: string | null, dirs: string[], more: number }
 
 export type AgentMode = 'ask' | 'edits' | 'read'
-// Claude Code, Codex, or a local model (Ollama, LM Studio) with no tools.
-export type Harness = 'claude' | 'codex' | 'local'
+// Claude Code, Codex, Antigravity, or a local model (Ollama, LM Studio) with no tools.
+export type Harness = 'claude' | 'codex' | 'antigravity' | 'local'
 
 export interface HostAgent {
   id: string

@@ -1,5 +1,5 @@
 // What this computer has for pai to run: the harnesses it drives (Claude
-// Code, Codex), local model servers (Ollama, LM Studio, and any other
+// Code, Codex, Antigravity), local model servers (Ollama, LM Studio, and any other
 // OpenAI-compatible server at the usual ports), and the well-known coding
 // agents pai has no driver for yet, so `pai init` can say what the phone
 // will be able to start here.
@@ -41,9 +41,10 @@ const OTHER_SERVERS = [
 
 export async function detect (path: string | undefined): Promise<Detected> {
   const has = async (bin: string): Promise<boolean> => await onPath(bin, path)
-  const [claude, codex, ollama, lms, servers, unsupported] = await Promise.all([
+  const [claude, codex, agy, ollama, lms, servers, unsupported] = await Promise.all([
     has('claude'),
     has('codex'),
+    has('agy'),
     has('ollama'),
     has('lms'),
     localServers(OTHER_SERVERS.map((s) => s.url)),
@@ -57,6 +58,7 @@ export async function detect (path: string | undefined): Promise<Detected> {
   const harnesses: Found[] = [
     { name: 'Claude Code', ready: claude, detail: claude ? 'claude' : 'not found (https://docs.claude.com/en/docs/claude-code)' },
     { name: 'Codex', ready: codex, detail: codex ? 'codex' : 'not found (https://github.com/openai/codex)' },
+    { name: 'Antigravity', ready: agy, detail: agy ? 'agy' : 'not found (https://antigravity.google/docs/cli)' },
     { name: 'Ollama', ready: ollamaServer.up, detail: ollamaServer.up ? models(ollamaServer) : ollama ? 'installed, not running (ollama serve)' : 'not found (https://ollama.com)' },
     { name: 'LM Studio', ready: lmServer.up, detail: lmServer.up ? models(lmServer) : lms ? 'installed, server not running (lms server start)' : 'not found (https://lmstudio.ai)' },
     ...OTHER_SERVERS.flatMap((o) => {

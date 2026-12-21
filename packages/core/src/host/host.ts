@@ -6,9 +6,9 @@
 //
 // An agent is a config this host keeps (a harness, a folder, a model,
 // instructions, how much it may do on its own) with one chat: Claude
-// Code's session or Codex's thread, resumed turn after turn, or, for a
-// local model, the chat's own history. Each harness has a driver
-// (claude.ts, codex.ts, local.ts) that runs a turn and turns what it does
+// Code's session, Codex's thread or Antigravity's conversation, resumed
+// turn after turn, or, for a local model, the chat's own history. Each
+// harness has a driver (claude.ts, codex.ts, antigravity.ts, local.ts) that runs a turn and turns what it does
 // into events: the person's message, the reply as it streams, each tool
 // call and its result, permission requests, and the end of the turn.
 // Permission requests wait for the person's answer, however long that
@@ -31,6 +31,8 @@ import { PaiRpcError } from '../errors.js'
 import { atomicWrite, onPath, readJson } from '../util/files.js'
 import { killGroup } from '../util/spawn.js'
 import { APPROVER_SCRIPT } from './approver.js'
+import { antigravityTurn } from './antigravity.js'
+import { writeGate } from './antigravity-gate.js'
 import { claudeTurn } from './claude.js'
 import { codexTurn } from './codex.js'
 import { localServers, localTurn, localUrl } from './local.js'
@@ -50,10 +52,11 @@ export type { AgentHarness, AgentMode, HostAgent }
 const HARNESSES = [
   { name: 'claude', bin: 'claude' },
   { name: 'codex', bin: 'codex' },
+  { name: 'antigravity', bin: 'agy' },
   { name: 'local', bin: null }
 ] as const
 
-const DRIVERS: Record<AgentHarness, (ctx: TurnContext) => Promise<TurnResult>> = { claude: claudeTurn, codex: codexTurn, local: localTurn }
+const DRIVERS: Record<AgentHarness, (ctx: TurnContext) => Promise<TurnResult>> = { claude: claudeTurn, codex: codexTurn, antigravity: antigravityTurn, local: localTurn }
 
 // Bumped when an agent's session is reset (a new chat, another folder), so
 // a turn that was running then doesn't put its session back.
@@ -70,7 +73,8 @@ export type HostEvent = { seq: number, epoch: string, agent: string, at: number 
   | { kind: 'reply', text: string }
   | { kind: 'tool', toolId: string, name: string, summary: string, input: string }
   | { kind: 'toolResult', toolId: string, ok: boolean, text: string }
-  | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string }
+  // `once`: it asks every time, so it can't be always allowed.
+  | { kind: 'approval', approvalId: string, tool: string, summary: string, input: string, once?: boolean }
   | { kind: 'decided', approvalId: string, allow: boolean, always: boolean, gone?: boolean }
   // A question for the person (pai-tools.ts): pick an option, or go ahead
   // with a plan's steps; `answered` says what they said (null: nobody
@@ -111,7 +115,7 @@ export interface HostOptions {
   notifyAfter?: number
   pushUrl?: string
   // Commands for the harnesses (tests).
-  bins?: Partial<Record<'claude' | 'codex', string>>
+  bins?: Partial<Record<Exclude<AgentHarness, 'local'>, string>>
 }
 
 const MAX_AGENTS = 100
@@ -142,13 +146,14 @@ function countLines (patch: string): { added: number | null, removed: number | n
   return { added, removed }
 }
 
-interface Pending { agent: string, tool: string, resolve: (v: Verdict) => void }
+interface Pending { agent: string, tool: string, once: boolean, resolve: (v: Verdict) => void }
 interface Question { agent: string, resolve: (text: string | null) => void }
 // What the list shows of an agent's chat: its latest message.
 export interface Last { at: number, text: string }
 // `quiet`: a turn of a group or a workflow (work/worker.ts), whose end
 // isn't the person's to hear about (its group or run tells them).
-interface Running { abort: AbortController, token: string, mcp: string, quiet: boolean, ended?: Promise<void> }
+// `ahead`: answers to what pai's tools ask, for when the agent calls them.
+interface Running { abort: AbortController, token: string, mcp: string, quiet: boolean, ahead: Map<string, { ok: boolean, text: string }>, ended?: Promise<void> }
 
 export class Host {
   readonly #opts: HostOptions
@@ -209,6 +214,7 @@ export class Host {
     // No home folder (a service user's, deleted): browsing starts at the top.
     this.#home = await realpath(resolve(this.#opts.home ?? homedir())).catch(() => resolve('/'))
     await writeFile(join(this.#dir, 'approver.cjs'), APPROVER_SCRIPT)
+    await writeGate(join(this.#dir, 'antigravity'))
     const saved = await readJson<{ agents?: HostAgent[] }>(join(this.#dir, 'agents.json'))
     for (const a of saved?.agents ?? []) this.#agents.set(a.id, { ...a, url: a.url ?? null, allowed: a.allowed ?? [] })
     await Promise.all([...this.#agents.keys()].map(async (id) => { await this.#loadLast(id) }))
@@ -322,7 +328,7 @@ export class Host {
   #resume (a: HostAgent): string | null {
     if (a.session === null || a.harness === 'local') return null
     const dir = this.#opts.claudeConfigDir
-    const run = a.harness === 'claude' ? `${dir ? `CLAUDE_CONFIG_DIR=${quote(dir)} ` : ''}claude --resume ${quote(a.session)}` : `codex resume ${quote(a.session)}`
+    const run = a.harness === 'claude' ? `${dir ? `CLAUDE_CONFIG_DIR=${quote(dir)} ` : ''}claude --resume ${quote(a.session)}` : a.harness === 'codex' ? `codex resume ${quote(a.session)}` : `agy --conversation ${quote(a.session)}`
     return `cd ${quote(a.cwd)} && ${run}`
   }
 
@@ -394,7 +400,7 @@ export class Host {
     if (this.#closed) throw new Error('The host is shutting down')
     if (this.#running.has(id)) throw PaiRpcError.busy(`${a.name} is still working: wait, or stop it`)
     if (!text.trim()) throw PaiRpcError.invalidParams('Say something', 'text')
-    const run: Running = { abort: new AbortController(), token: randomBytes(16).toString('hex'), mcp: join(this.#dir, `mcp-${randomBytes(6).toString('hex')}.json`), quiet: opts.quiet === true }
+    const run: Running = { abort: new AbortController(), token: randomBytes(16).toString('hex'), mcp: join(this.#dir, `mcp-${randomBytes(6).toString('hex')}.json`), quiet: opts.quiet === true, ahead: new Map() }
     this.#running.set(a.id, run)
     this.#tokens.set(run.token, a.id)
     const user = this.#emit({ agent: a.id, kind: 'user', text })
@@ -499,7 +505,7 @@ export class Host {
     const p = this.#pending.get(approvalId)
     if (!p) throw PaiRpcError.invalidParams('That request was already answered, or its turn ended', 'approvalId')
     this.#pending.delete(approvalId)
-    const always = allow && opts.always === true
+    const always = allow && opts.always === true && !p.once
     if (always) {
       const a = this.#agents.get(p.agent)
       if (a && !a.allowed.includes(p.tool)) {
@@ -695,18 +701,25 @@ export class Host {
     const ctx: TurnContext = {
       agent: { ...a, allowed: [...a.allowed] },
       text,
-      bin: a.harness === 'local' ? '' : this.#opts.bins?.[a.harness] ?? a.harness,
+      bin: a.harness === 'local' ? '' : this.#opts.bins?.[a.harness] ?? HARNESSES.find((h) => h.name === a.harness)!.bin!,
       env: this.#env,
       signal: run.abort.signal,
       pids: { add: (pid) => this.#pids.add(pid), delete: (pid) => this.#pids.delete(pid) },
       emit: (e) => { this.#emit({ agent: a.id, ...e }) },
-      ask: async (tool, input) => await this.#ask(a.id, tool, input),
+      ask: async (tool, input, opts) => await this.#ask(a.id, tool, input, opts?.gone, opts?.always === false),
       // A group's or a workflow's turn, which nobody follows live, asks
       // nobody: its questions go unanswered.
       question: run.quiet ? async () => null : async (ask) => await this.#question(a.id, ask),
       paiTool: run.quiet ? null : async (tool, args) => await this.#paiTool(a.id, tool, args),
+      askAhead: async (tool, args, gone) => {
+        if (run.quiet) return
+        let withdrawn = false
+        const said = await this.#paiTool(a.id, tool, args, (cancel) => { gone(() => { withdrawn = true; cancel() }) })
+        if (!withdrawn) run.ahead.set(aheadKey(tool, args), said)
+      },
       history: async () => await this.#conversation(a.id, userSeq),
-      approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token }
+      approver: { mcp: run.mcp, script: join(this.#dir, 'approver.cjs'), socket: this.socket, token: run.token },
+      gate: join(this.#dir, 'antigravity')
     }
     const r = await DRIVERS[a.harness](ctx)
     // A reset during the turn stands.
@@ -740,20 +753,20 @@ export class Host {
 
   // Asks the person whether `tool` may run, and waits. `gone` registers
   // what to do if the asker goes away first.
-  async #ask (agent: string, tool: string, input: unknown, gone?: (cancel: () => void) => void): Promise<Verdict> {
+  async #ask (agent: string, tool: string, input: unknown, gone?: (cancel: () => void) => void, once = false): Promise<Verdict> {
     const a = this.#agents.get(agent)
     if (!a || this.#closed) return { allow: false, message: 'Not a turn this host is running' }
-    if (a.allowed.includes(tool)) return { allow: true }
+    if (!once && a.allowed.includes(tool)) return { allow: true }
     return await new Promise<Verdict>((resolve) => {
       const approvalId = randomBytes(8).toString('hex')
-      this.#pending.set(approvalId, { agent, tool, resolve })
+      this.#pending.set(approvalId, { agent, tool, once, resolve })
       // Withdrawn: the phone stops asking.
       gone?.(() => {
         if (!this.#pending.delete(approvalId)) return
         resolve({ allow: false, message: 'The request went away' })
         this.#emit({ agent, kind: 'decided', approvalId, allow: false, always: false, gone: true })
       })
-      this.#emit({ agent, kind: 'approval', approvalId, tool, summary: summarize(tool, input), input: clip(JSON.stringify(input ?? {}, null, 2)) })
+      this.#emit({ agent, kind: 'approval', approvalId, tool, summary: summarize(tool, input), input: clip(JSON.stringify(input ?? {}, null, 2)), ...(once ? { once } : {}) })
     })
   }
 
@@ -786,7 +799,7 @@ export class Host {
     return { ok: true, text: answerText(ask, await this.#question(agent, ask, gone)) }
   }
 
-  // A call from a Claude Code turn's MCP server (approver.ts): a
+  // A call from a Claude Code or Antigravity turn's MCP server (approver.ts): a
   // permission request, or one of pai's own tools.
   #onApprover (conn: Socket): void {
     let buf = ''
@@ -812,6 +825,9 @@ export class Host {
       if (typeof req.call === 'string') {
         const run = agentId === undefined ? undefined : this.#running.get(agentId)
         if (agentId === undefined || run === undefined || run.quiet || !isPaiTool(req.call)) return reply({ ok: false, text: 'Not a turn this host is running' })
+        const key = aheadKey(req.call, req.args)
+        const ahead = run.ahead.get(key)
+        if (ahead !== undefined) { run.ahead.delete(key); return reply(ahead) }
         void this.#paiTool(agentId, req.call, req.args, (cancel) => { conn.on('close', cancel) }).then(reply)
         return
       }
@@ -952,6 +968,11 @@ function lastOf (e: HostEvent): string | null {
     case 'cleared': return 'New chat'
   }
   return null
+}
+
+// The same question, however its arguments are written.
+function aheadKey (tool: PaiToolName, args: unknown): string {
+  return JSON.stringify([tool, askOf(tool, args)])
 }
 
 // A shell word for `s`.
