@@ -327,34 +327,35 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
   const setup = flags['claude-config'] !== undefined ? null : await readSetup(home)
   const claudeConfig = flags['claude-config'] !== undefined ? expand(flags['claude-config'], io) : setup?.claudeConfig ?? undefined
   const pai = new Pai({ storage: home, keys, ...bootstrapOf(flags) })
+  const host = new Host({
+    storage: home,
+    env: io.env,
+    name,
+    get device () { return pai.device },
+    isDevice: (d) => pai.devices().some((x) => x.device === d),
+    ...(claudeConfig !== undefined ? { claudeConfigDir: claudeConfig } : {})
+  })
   try {
-    await pai.ready()
+    // A phone that connects finds the agents already here.
+    await pai.ready(async () => {
+      await host.open().catch((err: Error) => { throw new CliError(`Can't start the host: ${err.message}`) })
+      pai.addService(host)
+    })
   } catch (err) {
+    await host.close().catch(() => {})
     await pai.close().catch(() => {})
-    throw /lock/i.test((err as Error).message) ? new CliError(`${home} is in use by another pai process (is \`pai daemon\` running?)`) : err
+    throw !(err instanceof CliError) && /lock/i.test((err as Error).message) ? new CliError(`${home} is in use by another pai process (is \`pai daemon\` running?)`) : err
   }
-  let host: Host | null = null
   let ctl: { url: string, close: () => Promise<void> } | null = null
   let worker: Worker | null = null
   try {
-    host = new Host({
-      storage: home,
-      env: io.env,
-      name,
-      device: pai.device,
-      isDevice: (d) => pai.devices().some((x) => x.device === d),
-      ...(claudeConfig !== undefined ? { claudeConfigDir: claudeConfig } : {})
-    })
-    await host.open().catch((err: Error) => { throw new CliError(`Can't start the host: ${err.message}`) })
-    pai.addService(host)
     // Runs this computer's agents' turns in group chats and workflows.
     const jobs = new Worker({ device: pai.device, host, work: () => pai.work })
     worker = jobs
     pai.on('work', () => { jobs.check() })
     jobs.check()
     const since = Date.now()
-    const running = host
-    ctl = await startControl(pai, await ensureToken(home), async () => await daemonStatus(pai, running, { name, since, claudeConfig: claudeConfig ?? null }))
+    ctl = await startControl(pai, await ensureToken(home), async () => await daemonStatus(pai, host, { name, since, claudeConfig: claudeConfig ?? null }))
     await writeDaemonAddress(home, { url: ctl.url, pid: process.pid })
     const list = devicesOf(pai)
     io.stdout.write(`pai is hosting agents for your phone, as ${name}\n`)
@@ -372,7 +373,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
     worker?.stop()
     await removeDaemonAddress(home, process.pid)
     await ctl?.close()
-    await host?.close()
+    await host.close()
     await pai.close()
   }
   return 0

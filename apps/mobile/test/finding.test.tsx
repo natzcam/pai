@@ -2,6 +2,7 @@ import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library
 import { Alert } from 'react-native'
 import { Agents } from '../src/Agents'
 import { Chat } from '../src/Chat'
+import { useHostChat } from '../src/hosts'
 import { useFollow } from '../src/ui'
 
 jest.mock('../src/worklet', () => ({ pai: { call: jest.fn(), onWork: () => () => {} } }))
@@ -28,6 +29,20 @@ beforeEach(() => {
 const list = (peers: number) => <Agents status='phone' statusDot={null} peers={peers} onNested={() => {}} />
 
 describe('your computers', () => {
+  it('a chat stops saying its computer is away once it reads the chat again, not with the next event', async () => {
+    let away = true
+    pai.call.mockImplementation(async (_method: string, p: { method?: string }) => {
+      if (away) throw new Error('desk isn\'t connected')
+      if (p.method === 'History') return { epoch: 'e', seq: 0, events: [] }
+      if (p.method === 'Agents') return { agents: [] }
+      return await new Promise(() => {})
+    })
+    const { result } = await renderHook(() => useHostChat('d1', 'a1'))
+    await waitFor(() => { expect(result.current.error).toBe('desk isn\'t connected') })
+    away = false
+    await waitFor(() => { expect(result.current.error).toBeNull() }, { timeout: 5000 })
+  })
+
   it('says it is still looking while none is connected, and to run pai init only when what is connected hosts none', async () => {
     await render(list(0))
     expect(await screen.findByText('Not connected to a computer')).toBeTruthy()

@@ -113,8 +113,9 @@ export class Pai extends EventEmitter {
   }
 
   // Locks the storage, opens the identity's base, and starts finding this
-  // identity's other devices.
-  async ready (): Promise<void> {
+  // identity's other devices. `before` runs before any of them can connect:
+  // what serves them is set up there.
+  async ready (before?: () => Promise<void>): Promise<void> {
     const keyPair = this.#opts.keyPair ?? await loadKeyPair(this.#opts.storage)
     this.#unlock = await lockStorage(this.#opts.storage)
     const store = new Corestore(storeDir(this.#opts.storage))
@@ -132,6 +133,7 @@ export class Pai extends EventEmitter {
     const swarm = new Hyperswarm({ keyPair, ...(this.#opts.bootstrap ? { bootstrap: this.#opts.bootstrap } : {}) })
     this.#swarm = swarm
     swarm.on('connection', (conn: unknown) => { void this.#onConnection(conn) })
+    await before?.()
     this.#lookup = swarm.join(this.#topic, { server: true, client: true })
     this.#changed()
     await swarm.flush()

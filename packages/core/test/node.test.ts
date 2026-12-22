@@ -68,6 +68,39 @@ describe('a device of an identity', () => {
     expect(code).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){4}$/)
   }, 90_000)
 
+  it('sets up what serves its devices before any of them connects', async () => {
+    const storage = await tempdir('desk')
+    const keys = await createIdentity({ storage, keyPair: await loadKeyPair(storage), name: 'desk' })
+    const first = new Pai({ storage, keys, bootstrap: bootstrap() })
+    await first.ready()
+    later(async () => { await first.close() })
+    const p = await phone(first)
+    await waitFor(() => p.ownDevices().includes(first.device), 20_000, 'connected')
+    await first.close()
+    await waitFor(() => p.ownDevices().length === 0, 20_000, 'gone')
+
+    // Back, and slow to set up: the phone asks as soon as it connects.
+    const asked = new Promise<unknown>((resolve, reject) => {
+      const ask = (): void => {
+        if (!p.ownDevices().includes(first.device)) return
+        p.off('change', ask)
+        p.requestOwn(first.device, 'test/Hi', {}).then(resolve, reject)
+      }
+      p.on('change', ask)
+    })
+    asked.catch(() => {})
+    const again = new Pai({ storage, keys, bootstrap: bootstrap() })
+    later(async () => { await again.close() })
+    await again.ready(async () => {
+      await p.refresh()
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      expect(p.ownDevices()).toEqual([])
+      again.addService({ serves: (m) => m === 'test/Hi', serve: async () => 'hi' })
+    })
+    await p.refresh()
+    expect(await asked).toBe('hi')
+  }, 90_000)
+
   it('lets in only devices its identity lists', async () => {
     const { pai: desk, keys } = await computer()
     // Another identity on the same network: never connected.
