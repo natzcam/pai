@@ -87,6 +87,10 @@ replication.
   to 64) are read. A device the list names as removed is refused, and so
   is one still unlisted after 30 s (it's let in when it connects again).
   When the list changes, every connection is checked again.
+- **Finding a device again:** Hyperswarm redials a device it lost for under
+  a minute, then not until its next lookup, 10 minutes or more later. So
+  the phone, while it's open, looks again itself (`Pai.refresh`): every 15 s
+  while no device is connected, every minute while some aren't.
 - **Calls:** symmetric JSON-RPC 2.0 over the channel (`protocol/rpc.ts`):
   either side sends requests, matched back by id. A request goes to the
   service that `serves` its method, with the calling device's key; an
@@ -178,7 +182,9 @@ hosts among the connected devices (`ownDevices`, then `pai/host/Info`).
 - **Approvals:** a driver asks the host, which emits `approval` and waits;
   the phone answers with `Approve` (allow, deny with a message, or allow
   and always allow that tool for this agent), and the verdict goes back
-  to the harness. Claude Code asks through `--permission-prompt-tool
+  to the harness. A no with what to do instead reaches it marked as the
+  person's words (`SAID_NO_BUT`, which `SAID_NO_GUIDE` tells Claude Code about),
+  so it isn't taken for the tool's own error. Claude Code asks through `--permission-prompt-tool
   mcp__pai_host__approve` and an MCP config for it: `host/approver.cjs`
   (written at start from `approver.ts`), a stdio MCP server that hands
   each request to the host over a local socket (`host/approve.sock`, or in

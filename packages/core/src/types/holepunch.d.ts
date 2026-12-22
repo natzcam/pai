@@ -47,7 +47,7 @@ declare module 'hyperswarm' {
     // as other nodes see it (randomized: a new port per peer).
     readonly dht: { readonly online: boolean, readonly firewalled: boolean, readonly randomized: boolean, readonly host: string | null, readonly port: number }
     readonly connections: Set<unknown>
-    join (topic: Uint8Array, opts?: { server?: boolean, client?: boolean }): unknown
+    join (topic: Uint8Array, opts?: { server?: boolean, client?: boolean }): { refresh: () => Promise<unknown> }
     joinPeer (publicKey: Uint8Array): void
     leavePeer (publicKey: Uint8Array): void
     leave (topic: Uint8Array): Promise<void>

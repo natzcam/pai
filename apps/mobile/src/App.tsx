@@ -128,7 +128,7 @@ function Home ({ status: given, onLeft }: { status: Status, onLeft: (s: Status) 
           <Button kind='plain' label='Start again' onPress={() => { pai.start().then(setStatus, () => {}) }} />
         </View>
       )}
-      {tab === 'agents' && <View style={{ flex: 1, paddingBottom: nested ? insets.bottom : 0 }}><Agents status={line} statusDot={dot} onNested={setNested} /></View>}
+      {tab === 'agents' && <View style={{ flex: 1, paddingBottom: nested ? insets.bottom : 0 }}><Agents status={line} statusDot={dot} peers={status.peers} onNested={setNested} /></View>}
       {tab === 'device' && (
         <View style={{ flex: 1 }}>
           <Header title='This phone' subtitle={line} lead={dot} />

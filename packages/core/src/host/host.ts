@@ -40,7 +40,7 @@ import { HOST_METHODS, HOST_PREFIX } from './methods.js'
 import { EXPO_PUSH, isPushToken, push } from './push.js'
 import type { Note } from './push.js'
 import { AGENT_HARNESSES, AGENT_MODES, ENV_KEEP, MAX_FIELD, clip, summarize } from './turn.js'
-import { answerText, askOf, isPaiTool, suggestionsOf } from './pai-tools.js'
+import { SAID_NO_BUT, answerText, askOf, isPaiTool, suggestionsOf } from './pai-tools.js'
 import type { Ask, Option, PaiToolName, Suggestion } from './pai-tools.js'
 import type { AgentHarness, AgentMode, HostAgent, TurnContext, TurnResult, Verdict } from './turn.js'
 
@@ -513,7 +513,7 @@ export class Host {
         void this.#save()
       }
     }
-    p.resolve(allow ? { allow: true } : { allow: false, message: opts.message ?? 'The person said no' })
+    p.resolve(allow ? { allow: true } : { allow: false, message: opts.message === undefined ? 'The person said no' : `${SAID_NO_BUT}\n${opts.message}` })
     this.#emit({ agent: p.agent, kind: 'decided', approvalId, allow, always })
   }
 
