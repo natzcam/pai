@@ -91,6 +91,8 @@ export class Pai extends EventEmitter {
   #peerSince: number | null = null
   #peerTimer: NodeJS.Timeout | null = null
   #swarm: Hyperswarm | null = null
+  // Its lookup of the identity's other devices.
+  #lookup: { refresh: () => Promise<unknown> } | null = null
   // Pairing codes out from here, by their topic (hex): in memory only (a
   // restart drops them), answered while this device runs.
   #pairings = new Map<string, { pairing: Pairing, timer: NodeJS.Timeout }>()
@@ -111,8 +113,9 @@ export class Pai extends EventEmitter {
   }
 
   // Locks the storage, opens the identity's base, and starts finding this
-  // identity's other devices.
-  async ready (): Promise<void> {
+  // identity's other devices. `before` runs before any of them can connect:
+  // what serves them is set up there.
+  async ready (before?: () => Promise<void>): Promise<void> {
     const keyPair = this.#opts.keyPair ?? await loadKeyPair(this.#opts.storage)
     this.#unlock = await lockStorage(this.#opts.storage)
     const store = new Corestore(storeDir(this.#opts.storage))
@@ -130,7 +133,8 @@ export class Pai extends EventEmitter {
     const swarm = new Hyperswarm({ keyPair, ...(this.#opts.bootstrap ? { bootstrap: this.#opts.bootstrap } : {}) })
     this.#swarm = swarm
     swarm.on('connection', (conn: unknown) => { void this.#onConnection(conn) })
-    swarm.join(this.#topic, { server: true, client: true })
+    await before?.()
+    this.#lookup = swarm.join(this.#topic, { server: true, client: true })
     this.#changed()
     await swarm.flush()
     // Another device's joining can mean this one can join the work base.
@@ -213,7 +217,7 @@ export class Pai extends EventEmitter {
   // Calls a method on another device of this identity, connected now.
   async requestOwn<R = unknown> (device: string, method: string, params?: unknown): Promise<R> {
     const rpc = this.#peers.get(device)?.rpc
-    if (!rpc || rpc.closed) throw new Error(`Device ${device.slice(0, 8)}… isn't connected`)
+    if (!rpc || rpc.closed) throw new Error(`${this.#own?.state.devices.find((d) => d.device === device)?.name ?? `Device ${device.slice(0, 8)}…`} isn't connected`)
     return await rpc.request<R>(method, params)
   }
 
@@ -309,6 +313,13 @@ export class Pai extends EventEmitter {
     } finally {
       await core.close().catch(() => {})
     }
+  }
+
+  // Looks for the identity's other devices again, now. The swarm redials a
+  // device it lost for under a minute, and then not until its next lookup,
+  // 10 minutes or more later.
+  async refresh (): Promise<void> {
+    if (!this.#closed) await this.#lookup?.refresh()
   }
 
   // The OS is about to pause the app (the phone), or has resumed it.

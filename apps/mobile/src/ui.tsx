@@ -5,10 +5,10 @@
 // and a fixed-width face for what a machine reads (paths, commands, keys,
 // code). Only how back is asked for follows the platform (Android's back
 // key, iOS's edge swipe).
-import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useRef, useState } from 'react'
-import type { ComponentProps, ReactNode } from 'react'
+import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ComponentProps, ReactNode, RefObject } from 'react'
 import { ActivityIndicator, BackHandler, KeyboardAvoidingView, PanResponder, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
-import type { ColorSchemeName, TextInputProps, TextStyle, ViewInstance, ViewStyle } from 'react-native'
+import type { ColorSchemeName, NativeScrollEvent, NativeSyntheticEvent, ScrollViewInstance, TextInputProps, TextStyle, ViewInstance, ViewStyle } from 'react-native'
 import Ionicons from '@expo/vector-icons/Ionicons'
 
 export const IOS = Platform.OS === 'ios'
@@ -203,6 +203,39 @@ export function KeyboardScreen ({ children }: { children: ReactNode }): ReactNod
       <KeyboardAvoidingView style={{ flex: 1 }} behavior='padding' keyboardVerticalOffset={top}>{children}</KeyboardAvoidingView>
     </View>
   )
+}
+
+// How near its end a thread counts as at its end.
+const NEAR_END = 48
+
+// Keeps a thread's ScrollView at its end: from when it opens, and as
+// `content` (what it shows) changes, unless you scrolled up to read. What
+// grows because you touched it (a tool call opened) doesn't move it.
+// `follow` goes back to the end with the next change (you sent something).
+export function useFollow (content: unknown[]): { follow: () => void, scroll: { ref: RefObject<ScrollViewInstance | null>, onContentSizeChange: () => void, onLayout: () => void, onTouchStart: () => void, onScrollBeginDrag: () => void, onScrollEndDrag: (e: NativeSyntheticEvent<NativeScrollEvent>) => void, onMomentumScrollEnd: (e: NativeSyntheticEvent<NativeScrollEvent>) => void } } {
+  const ref = useRef<ScrollViewInstance>(null)
+  const following = useRef(true)
+  // Whether what changes its size now is `content`, not a touch.
+  const growing = useRef(true)
+  // Before the new sizes are in: onContentSizeChange comes after.
+  useLayoutEffect(() => { growing.current = true }, content)
+  const toEnd = (): void => { if (following.current && growing.current) ref.current?.scrollToEnd({ animated: false }) }
+  const settle = (e: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent
+    following.current = contentOffset.y + layoutMeasurement.height >= contentSize.height - NEAR_END
+  }
+  return {
+    follow: () => { following.current = true },
+    scroll: {
+      ref,
+      onContentSizeChange: toEnd,
+      onLayout: toEnd,
+      onTouchStart: () => { growing.current = false },
+      onScrollBeginDrag: () => { following.current = false },
+      onScrollEndDrag: settle,
+      onMomentumScrollEnd: settle
+    }
+  }
 }
 
 // A button that's an icon: bare, or `fill`ed (the send button, the accent;
@@ -418,9 +451,9 @@ export function Mine ({ children }: { children: string }): ReactNode {
   return <View accessible accessibilityLabel={`You: ${children}`} style={[styles.mine, { backgroundColor: t.card, borderColor: t.line }]}><Prose>{children}</Prose></View>
 }
 
-export function Small ({ children, color }: { children: ReactNode, color?: string }): ReactNode {
+export function Small ({ children, color, shrink }: { children: ReactNode, color?: string, shrink?: boolean }): ReactNode {
   const t = useTheme()
-  return <Text style={[type.caption, { color: color ?? t.muted }]}>{children}</Text>
+  return <Text style={[type.caption, { color: color ?? t.muted }, shrink === true && { flexShrink: 1 }]}>{children}</Text>
 }
 
 // Filled (primary), outlined (plain), outlined in the danger colour, or

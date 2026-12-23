@@ -99,6 +99,9 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
       while (alive.current) {
         try {
           if (epoch === undefined) await reload()
+          // Reached again: the poll below can wait a while with nothing to say.
+          if (!alive.current) return
+          setError(null)
           // Reading on from `seq` tells the host this chat has seen it all
           // (what it hasn't, it notifies about).
           const res = await call<{ epoch: string, seq: number, reset: boolean, events: HostEvent[] }>(device, 'Events', { after: seq, wait: 25_000, watching: agent, ...(epoch ? { epoch } : {}) }, 45_000)
@@ -113,7 +116,6 @@ export function useHostChat (device: string, agent: string): { items: ChatItem[]
               if (e.kind === 'done') setBusy(false)
             }
           }
-          setError(null)
         } catch (err) {
           if (!alive.current) return
           setError((err as Error).message)

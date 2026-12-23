@@ -39,6 +39,8 @@ export interface PhoneNodeOptions {
   // DHT bootstrap nodes (a testnet's); the public DHT by default.
   bootstrap?: Array<{ host: string, port: number }>
   timeout?: number
+  // How often it looks for devices it isn't connected to (tests).
+  lookEvery?: number
 }
 
 export interface Status {
@@ -59,6 +61,11 @@ export interface Status {
 // How long a fresh start may go without reaching another device before
 // it's tried once more (see #watchFirstPeer).
 const FIRST_PEER_WAIT = 30_000
+// How often it looks again for its devices while none is connected, and how
+// many of those pass between looks when only some are missing (one that's
+// off for good shouldn't cost a lookup each time).
+const LOOK_EVERY = 15_000
+const SOME_MISSING = 4
 // The work ops the app may append.
 const PHONE_OPS: ReadonlyArray<WorkOp['type']> = ['group.put', 'group.remove', 'msg.post', 'flow.put', 'flow.remove', 'run.start', 'run.cancel', 'ask.answer', 'job.cancel']
 
@@ -73,6 +80,7 @@ export class PhoneNode extends EventEmitter {
   #secrets: PhoneSecrets | null
   #starting: Promise<void> | null = null
   #watch: ReturnType<typeof setTimeout> | null = null
+  #looking: ReturnType<typeof setInterval> | null = null
   // Bumped by close and wipe: a restart begun before one of them doesn't
   // carry on after it.
   #generation = 0
@@ -246,6 +254,8 @@ export class PhoneNode extends EventEmitter {
   async #stop (): Promise<void> {
     if (this.#watch !== null) clearTimeout(this.#watch)
     this.#watch = null
+    if (this.#looking !== null) clearInterval(this.#looking)
+    this.#looking = null
     await this.#starting?.catch(() => {})
     const pai = this.#pai
     this.#pai = null
@@ -264,6 +274,19 @@ export class PhoneNode extends EventEmitter {
       if (this.#pai === null || this.#pai.ownDevices().length > 0 || this.#suspended) return
       this.#restart(secrets).catch(() => {})
     }, FIRST_PEER_WAIT)
+  }
+
+  // While the app is open, a device that was off or away is found soon
+  // after it's back (see Pai.refresh).
+  #lookForMissing (pai: Pai): void {
+    let ticks = 0
+    this.#looking = setInterval(() => {
+      if (this.#suspended) return
+      const connected = pai.ownDevices()
+      const missing = pai.devices().some((d) => d.device !== pai.device && !connected.includes(d.device))
+      ticks = missing ? ticks + 1 : 0
+      if (missing && (connected.length === 0 || ticks % SOME_MISSING === 0)) pai.refresh().catch(() => {})
+    }, this.#opts.lookEvery ?? LOOK_EVERY)
   }
 
   async #restart (secrets: PhoneSecrets): Promise<void> {
@@ -299,6 +322,7 @@ export class PhoneNode extends EventEmitter {
       pai.on('work', () => { this.emit('work') })
       this.emit('change')
       this.#watchFirstPeer(secrets, retry)
+      this.#lookForMissing(pai)
     })()
     try {
       await this.#starting

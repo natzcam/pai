@@ -115,7 +115,7 @@ describe('a host', () => {
       expect(() => { h.approve(ask.approvalId, true) }).toThrow(/already answered/)
       events = await until(h, ask.seq, (e) => e.kind === 'done')
       expect(events.map((e) => e.kind)).toEqual(['decided', 'toolResult', 'delta', 'reply', 'done'])
-      expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: 'I was told no: not today' })
+      expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: 'I was told no: The person said no to this, and says to do this instead:\nnot today' })
 
       // Yes, always: that tool runs without asking from then on.
       h.send(a.id, 'bash')
@@ -138,6 +138,11 @@ describe('a host', () => {
       h.stop(a.id)
       events = await until(h, seq, (e) => e.kind === 'done')
       expect(events.at(-1)).toMatchObject({ ok: false, why: 'Stopped' })
+
+      // In a group's turn too, it's told a no can carry the person's words.
+      h.send(a.id, 'flags', { quiet: true })
+      events = await until(h, events.at(-1)!.seq, (e) => e.kind === 'done')
+      expect(events.find((e) => e.kind === 'reply')).toMatchObject({ text: expect.stringContaining('starts with "The person said no to this, and says to do this instead:"') })
 
       // Read only: no approvals asked, read tools only.
       await h.updateAgent(a.id, { mode: 'read' })
@@ -165,7 +170,7 @@ describe('a host', () => {
       // The chat's lasting events are kept; a new chat forgets the session.
       const history = await h.history(a.id)
       expect(history.some((e) => e.kind === 'delta')).toBe(false)
-      expect(history.filter((e) => e.kind === 'user').map((e) => e.kind === 'user' && e.text)).toEqual(['hi', 'more', 'bash', 'bash', 'bash', 'sleep', 'flags', 'write'])
+      expect(history.filter((e) => e.kind === 'user').map((e) => e.kind === 'user' && e.text)).toEqual(['hi', 'more', 'bash', 'bash', 'bash', 'sleep', 'flags', 'flags', 'write'])
       await h.newChat(a.id)
       expect(h.agents()[0]!.session).toBeNull()
     } finally {

@@ -2,14 +2,13 @@
 // answers only when it's @mentioned, and agents can mention each other to
 // hand something on (a few times per message of yours). Each answer runs
 // on the computer that hosts the agent.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import type { ScrollViewInstance } from 'react-native'
 import * as hosts from './hosts'
 import { change, newId, sameMember, useMessages } from './work'
 import type { Group, Job, Member, Message } from './work'
-import { Body, Button, Chip, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Mine, Note, Prose, Section, Small, TOUCH, radius, space, type, useTheme } from './ui'
+import { Body, Button, Chip, Empty, Field, Header, IconButton, KeyboardScreen, List, ListRow, Mine, Note, Prose, Section, Small, TOUCH, radius, space, type, useFollow, useTheme } from './ui'
 
 export function GroupChat ({ group, jobs, onBack, onEdit }: { group: Group, jobs: Job[], onBack: () => void, onEdit: () => void }): ReactNode {
   const t = useTheme()
@@ -17,13 +16,13 @@ export function GroupChat ({ group, jobs, onBack, onEdit }: { group: Group, jobs
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
-  const scroll = useRef<ScrollViewInstance>(null)
-  useEffect(() => { scroll.current?.scrollToEnd({ animated: true }) }, [msgs.length])
   const working = jobs.filter((j) => j.group?.id === group.id)
+  const { follow, scroll } = useFollow([msgs, working.length, failed])
 
   const send = async (): Promise<void> => {
     const said = text.trim()
     if (!said) return
+    follow()
     setSending(true)
     setFailed(null)
     try {
@@ -50,7 +49,7 @@ export function GroupChat ({ group, jobs, onBack, onEdit }: { group: Group, jobs
         backLabel='Back to agents'
         right={<IconButton icon='people-outline' label='Edit the group' onPress={onEdit} />}
       />
-      <ScrollView ref={scroll} contentContainerStyle={styles.items} keyboardShouldPersistTaps='handled'>
+      <ScrollView {...scroll} contentContainerStyle={styles.items} keyboardShouldPersistTaps='handled'>
         {msgs.length === 0 && <Small>Mention an agent with @ to ask it something: it answers here, and can mention another agent to hand it on.</Small>}
         {msgs.map((m) => <Said key={m.n} msg={m} />)}
         {working.map((j) => <View key={j.id} style={styles.line}><Chip label={`${j.agent.name} ${j.state === 'open' ? 'waiting to start' : 'working…'}`} tone='accent' /><Button kind='plain' small label='Stop' onPress={() => { change({ type: 'job.cancel', job: j.id }).catch(() => {}) }} /></View>)}
