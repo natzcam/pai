@@ -20,8 +20,8 @@ daemon and everything between them are in this repository, so you can read
 exactly what runs on your phone and your computers, and build it yourself.
 
 ```sh
-pai init                        # on your computer, once: sets it up and runs it in the background
-pai device invite               # a code for the app's Join
+pai init                        # on your computer, once: sets it up, runs it, and shows a code for the app's Join
+pai device invite               # another code, for another phone or computer
 pai status                      # how it's doing
 ```
 
@@ -67,15 +67,17 @@ The phone app is in [`apps/mobile/`](apps/mobile/README.md).
    own, and starts the daemon: in the
    background if you say so (a systemd user service on Linux, a launchd
    agent on macOS), so it runs without a terminal and starts again after a
-   crash and when you log in, or else in the terminal.
+   crash and when you log in, or else in the terminal. With no other
+   device yet, it ends with a pairing code and its QR for the app (step 3).
 2. **Keep it running:** the agents run here, each in a folder you pick
    from the phone. `pai status` says whether it's running, with its
    agents, devices and network (and if this computer's network makes it
    hard to reach). Run `pai init` again to change how it runs. In a
    terminal, `pai daemon` runs it with the same setup.
-3. **Add your phone:** `pai device invite` prints a pairing code (like
-   `7KQ2-9XHM-…`, one use, good for a day) and, at a terminal, its QR. In
-   the app, Join: Scan the QR, or paste or type the code. Another
+3. **Add your phone:** in the app, Join with the code `pai init` showed:
+   Scan the QR, or paste or type the code (like `7KQ2-9XHM-…`, one use,
+   good for a day). For another phone, or if it showed none or that code is used or lapsed,
+   `pai device invite` prints a new one and, at a terminal, its QR. Another
    computer joins the same way, with `pai init --device <code>`.
 4. **In the app:** Agents lists each of your computers that's running, with
    its agents. New agent makes one: where it runs, what runs it, its folder

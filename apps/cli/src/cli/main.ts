@@ -28,6 +28,10 @@ export interface CliIo extends Env {
   self?: string
   // The system `pai service` installs into (tests give their own).
   system?: System
+  // How long init waits for pai in the background to start, and then to
+  // answer, to show the phone's pairing code (default 30 s; tests give
+  // their own).
+  startWait?: number
 }
 
 export const USAGE = `pai: your coding agents, from your phone
@@ -45,7 +49,9 @@ Set up this computer (once)
                               folder, keeps that for \`pai daemon\`, and
                               starts it: in the
                               background (it starts again after a crash and
-                              when you log in) or in the terminal. Run again
+                              when you log in) or in the terminal. Then,
+                              with no other device yet, it shows a pairing
+                              code (and its QR) for the pai app's Join. Run again
                               on a computer set up already, it asks again.
        [--claude-config <dir>]
                               that answer as a flag (not at a terminal:
@@ -199,13 +205,54 @@ async function init (flags: Flags, io: CliIo): Promise<number> {
     }
     if (await daemonConnection(home).then(() => true, () => false)) {
       io.stdout.write('pai daemon is running already: stop it (Ctrl-C) and start it again (`pai daemon`) to host this way.\n')
+      // No code from this daemon: the restart would drop it.
+      io.stdout.write('To add a phone after that: `pai device invite`, and Join with the code in the pai app.\n')
       return 0
     }
     io.stdout.write('\nStarting pai daemon (Ctrl-C stops it; `pai daemon` starts it again, and `pai init` can run it in the background).\n')
   } finally {
     ask?.close()
   }
-  return await daemon(flags, io)
+  return await daemon(flags, io, { pair: true })
+}
+
+// With no other device yet, a pairing code from the daemon in the
+// background, shown for the app's Join. It waits up to `wait` ms for the
+// daemon to start, and as long again for its answers.
+async function pairPhone (home: string, io: CliIo, wait: number): Promise<void> {
+  const until = Date.now() + wait
+  let at = await daemonConnection(home).catch(() => null)
+  if (!at) io.stdout.write('Waiting for it to start…\n')
+  while (!at && Date.now() < until && io.signal?.aborted !== true) {
+    await new Promise((resolve) => setTimeout(resolve, 250))
+    at = await daemonConnection(home).catch(() => null)
+  }
+  try {
+    if (!at) throw new Error('not started yet')
+    const signal = AbortSignal.any([AbortSignal.timeout(wait), ...(io.signal ? [io.signal] : [])])
+    const list = await control<DeviceList>(at, 'GET', undefined, '/devices', signal)
+    if (list.devices.length > 1) {
+      io.stdout.write(ANOTHER)
+      return
+    }
+    io.stdout.write(await pairing(await control<{ code: string, expires: number }>(at, 'POST', { action: 'invite' }, '/devices', signal)))
+  } catch {
+    io.stdout.write('For your phone: run `pai device invite` once `pai status` says pai is running, and Join with the code in the pai app.\n')
+  }
+}
+
+// What init says instead of a code when the identity has other devices:
+// they don't say whether one is a phone.
+const ANOTHER = 'To add a phone or another computer: `pai device invite` makes a pairing code.\n'
+
+// A pairing code as init shows it: how to use it, its QR, the code.
+async function pairing (res: { code: string, expires: number }): Promise<string> {
+  const qr = await QRCode.toString(res.code, { type: 'terminal', small: true })
+  return `\nAdd your phone: in the pai app, tap Join, then scan this or type the code.\n${qr}\n  ${res.code}\n\n${inviteNote(res.expires)}\n`
+}
+
+function inviteNote (expires: number): string {
+  return `One use, until ${new Date(expires).toLocaleString()}. (Another computer joins with pai init --device <code>.) Keep pai running until it's used.`
 }
 
 // A new identity, or this computer joining one (--device).
@@ -296,7 +343,7 @@ async function device (args: string[], flags: Flags, io: CliIo): Promise<number>
       // At a terminal, the code as a QR for the app's Scan too (the code
       // alone stays on stdout, for a pipe).
       if (io.stderr.isTTY) io.stderr.write(await QRCode.toString(res.code, { type: 'terminal', small: true }))
-      io.stderr.write(`One use, until ${new Date(res.expires).toISOString()}. In the pai app: Join, then scan it or type this code (or on a computer: pai init --device <code>). Keep pai daemon running until it's used.\n`)
+      io.stderr.write(`In the pai app: Join, then scan it or type this code. ${inviteNote(res.expires)}\n`)
       return 0
     }
     case 'list': {
@@ -320,46 +367,53 @@ async function device (args: string[], flags: Flags, io: CliIo): Promise<number>
   }
 }
 
-async function daemon (flags: Flags, io: CliIo): Promise<number> {
+// `pair` (from init): with no other device yet, it shows a pairing code.
+async function daemon (flags: Flags, io: CliIo, opts: { pair?: boolean } = {}): Promise<number> {
   const home = homeDir(flags.home, io)
   const { keys, name } = await readIdentity(home)
   // The flags, read as init reads them, win over init's setup.
   const setup = flags['claude-config'] !== undefined ? null : await readSetup(home)
   const claudeConfig = flags['claude-config'] !== undefined ? expand(flags['claude-config'], io) : setup?.claudeConfig ?? undefined
   const pai = new Pai({ storage: home, keys, ...bootstrapOf(flags) })
+  const host = new Host({
+    storage: home,
+    env: io.env,
+    name,
+    get device () { return pai.device },
+    isDevice: (d) => pai.devices().some((x) => x.device === d),
+    ...(claudeConfig !== undefined ? { claudeConfigDir: claudeConfig } : {})
+  })
   try {
-    await pai.ready()
+    // A phone that connects finds the agents already here.
+    await pai.ready(async () => {
+      await host.open().catch((err: Error) => { throw new CliError(`Can't start the host: ${err.message}`) })
+      pai.addService(host)
+    })
   } catch (err) {
+    await host.close().catch(() => {})
     await pai.close().catch(() => {})
-    throw /lock/i.test((err as Error).message) ? new CliError(`${home} is in use by another pai process (is \`pai daemon\` running?)`) : err
+    throw !(err instanceof CliError) && /lock/i.test((err as Error).message) ? new CliError(`${home} is in use by another pai process (is \`pai daemon\` running?)`) : err
   }
-  let host: Host | null = null
   let ctl: { url: string, close: () => Promise<void> } | null = null
   let worker: Worker | null = null
   try {
-    host = new Host({
-      storage: home,
-      env: io.env,
-      name,
-      device: pai.device,
-      isDevice: (d) => pai.devices().some((x) => x.device === d),
-      ...(claudeConfig !== undefined ? { claudeConfigDir: claudeConfig } : {})
-    })
-    await host.open().catch((err: Error) => { throw new CliError(`Can't start the host: ${err.message}`) })
-    pai.addService(host)
     // Runs this computer's agents' turns in group chats and workflows.
     const jobs = new Worker({ device: pai.device, host, work: () => pai.work })
     worker = jobs
     pai.on('work', () => { jobs.check() })
     jobs.check()
     const since = Date.now()
-    const running = host
-    ctl = await startControl(pai, await ensureToken(home), async () => await daemonStatus(pai, running, { name, since, claudeConfig: claudeConfig ?? null }))
+    ctl = await startControl(pai, await ensureToken(home), async () => await daemonStatus(pai, host, { name, since, claudeConfig: claudeConfig ?? null }))
     await writeDaemonAddress(home, { url: ctl.url, pid: process.pid })
     const list = devicesOf(pai)
     io.stdout.write(`pai is hosting agents for your phone, as ${name}\n`)
     io.stdout.write(`identity: ${list.identity}\ndevice: ${list.device}\n`)
-    if (list.devices.length === 1) io.stdout.write('No phone yet: run `pai device invite` in another terminal, and Join with the code in the pai app.\n')
+    if (list.devices.length === 1) {
+      const invite = opts.pair === true ? await pai.inviteDevice().catch(() => null) : null
+      io.stdout.write(invite ? await pairing(invite) : 'No phone yet: run `pai device invite` in another terminal, and Join with the code in the pai app.\n')
+    } else if (opts.pair === true) {
+      io.stdout.write(ANOTHER)
+    }
     let told = pai.problem
     pai.on('change', () => {
       if (pai.problem !== told) {
@@ -372,7 +426,7 @@ async function daemon (flags: Flags, io: CliIo): Promise<number> {
     worker?.stop()
     await removeDaemonAddress(home, process.pid)
     await ctl?.close()
-    await host?.close()
+    await host.close()
     await pai.close()
   }
   return 0
@@ -512,7 +566,8 @@ async function installService (home: string, io: CliIo, sys: System, ask: Ask): 
       io.stdout.write(r.code === 0 ? 'Done: it runs without you logged in.\n' : `loginctl said: ${(r.stderr || r.stdout).trim()} (run it yourself: loginctl enable-linger ${note.linger})\n`)
     }
   }
-  io.stdout.write('Next: `pai device invite` for the phone app\'s Join, and `pai status` to see how it\'s doing.\n')
+  await pairPhone(home, io, io.startWait ?? 30_000)
+  io.stdout.write('`pai status` shows how it\'s doing.\n')
   return 0
 }
 

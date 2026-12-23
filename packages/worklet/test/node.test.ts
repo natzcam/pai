@@ -1,6 +1,6 @@
 import { access } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Host } from '../../core/src/host/host.js'
 import { createIdentity } from '../../core/src/identity.js'
 import { Pai } from '../../core/src/node.js'
@@ -67,6 +67,46 @@ describe('PhoneNode', () => {
       await waitFor(() => pai.devices().every((d) => d.device !== device), 20_000, 'removed')
     } finally {
       await again.close()
+    }
+  }, 120_000)
+
+  it('looks for its computer again while that\'s away, and finds it when it\'s back', async () => {
+    const storage = await tempdir('desk')
+    const keys = await createIdentity({ storage, keyPair: await loadKeyPair(storage), name: 'desk' })
+    const open = async (): Promise<Pai> => {
+      const pai = new Pai({ storage, keys, bootstrap: bootstrap() })
+      await pai.ready()
+      return pai
+    }
+    let pai = await open()
+    later(async () => { await pai.close() })
+    const phone = new PhoneNode({ dir: await tempdir('phone'), bootstrap: bootstrap(), timeout: 20_000, lookEvery: 100 })
+    later(async () => { await phone.close() })
+    await phone.join((await pai.inviteDevice()).code, 'pocket')
+    await waitFor(() => phone.status().peers === 1, 30_000, 'connected')
+    const refresh = vi.spyOn(Pai.prototype, 'refresh')
+    try {
+      const wait = async (): Promise<void> => { await new Promise((resolve) => setTimeout(resolve, 500)) }
+      await wait()
+      expect(refresh).not.toHaveBeenCalled()
+      const device = pai.device
+      await pai.close()
+      await waitFor(() => phone.status().peers === 0, 30_000, 'gone')
+      await expect(phone.host(device, 'Agents', {})).rejects.toThrow('desk isn\'t connected')
+      await waitFor(() => refresh.mock.calls.length > 1, 10_000, 'looking')
+      // Not while the app is in the background.
+      await phone.suspend()
+      refresh.mockClear()
+      await wait()
+      expect(refresh).not.toHaveBeenCalled()
+      await phone.resume()
+      pai = await open()
+      await waitFor(() => phone.status().peers === 1, 30_000, 'reconnected')
+      refresh.mockClear()
+      await wait()
+      expect(refresh).not.toHaveBeenCalled()
+    } finally {
+      refresh.mockRestore()
     }
   }, 120_000)
 

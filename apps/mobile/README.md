@@ -19,7 +19,8 @@ it over the worklet's IPC.
 
 ## Using it
 
-1. On a computer that runs your pai daemon: `pai device invite`.
+1. On a computer: `pai init` ends with a pairing code and its QR (no code
+   there, or it's used: `pai device invite` makes another).
 2. In the app: a name for the phone, then Scan the QR it shows (that joins
    at once), or paste or type the code and Join. The daemon has to be
    running while the phone joins (it hands the phone your identity).

@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -8,7 +10,7 @@ import { useTestnet, waitFor } from './helpers.js'
 
 // Runs `pai <args>` in-process; `signal` stops a daemon.
 // `input`: typed at a terminal (stdin is one then).
-function cli (args: string[], opts: { cwd: string, signal?: AbortSignal, tty?: boolean, env?: NodeJS.ProcessEnv, input?: string, system?: System }): { done: Promise<number>, out: () => string, err: () => string } {
+function cli (args: string[], opts: { cwd: string, signal?: AbortSignal, tty?: boolean, env?: NodeJS.ProcessEnv, input?: string, system?: System, startWait?: number }): { done: Promise<number>, out: () => string, err: () => string } {
   let out = ''
   let err = ''
   const stdin = Object.assign(new PassThrough(), { isTTY: opts.input !== undefined })
@@ -20,7 +22,7 @@ function cli (args: string[], opts: { cwd: string, signal?: AbortSignal, tty?: b
     stderr: { write: (s: string) => { err += s }, isTTY: opts.tty === true },
     stdin,
     ...(opts.signal ? { signal: opts.signal } : {}),
-    ...(opts.system ? { system: opts.system, self: '/opt/pai/dist/bin.js' } : {})
+    ...(opts.system ? { system: opts.system, self: '/opt/pai/dist/bin.js', startWait: opts.startWait ?? 200 } : {})
   })
   return { done, out: () => out, err: () => err }
 }
@@ -187,6 +189,9 @@ describe('pai', () => {
     expect(init.out()).toMatch(/Run it in the background\? \[Y\/n\]/)
     expect(init.out()).toMatch(/runs in the background now \(systemd user unit pai-[0-9a-f]{8}\.service\)/)
     expect(init.out()).not.toMatch(/hosting agents/)
+    // The fake service never starts a daemon: init says how to pair later.
+    expect(init.out()).toMatch(/Waiting for it to start/)
+    expect(init.out()).toMatch(/run `pai device invite` once `pai status` says pai is running/)
     expect(sys.calls).toContainEqual(['loginctl', 'enable-linger', 'me'])
     expect(init.out()).toMatch(/runs without you logged in/)
     const unitName = /pai-[0-9a-f]{8}\.service/.exec(init.out())![0]
@@ -230,8 +235,13 @@ describe('pai', () => {
     const stop = new AbortController()
     later(async () => { stop.abort() })
     const fg = cli(['init', '--home', home, ...net()], { cwd, env: { PATH: '' }, input: 'desk\nn\n', system: fakeLinux(user), signal: stop.signal })
-    await waitFor(() => fg.out().includes('hosting agents'), 20_000, 'daemon up')
+    await waitFor(() => fg.out().includes('Add your phone'), 20_000, 'pairing code')
     expect(fg.out()).toMatch(/Run it in the background/)
+    // The code, and its QR, for the app's Join.
+    expect(fg.out()).toMatch(/\n {2}[0-9A-Z]{4}(-[0-9A-Z]{4}){4}\n/)
+    expect(fg.out()).toMatch(/[▀▄█]/)
+    expect(fg.out()).toMatch(/One use, until/)
+    expect(fg.out()).not.toMatch(/No phone yet/)
     stop.abort()
     expect(await fg.done).toBe(0)
 
@@ -306,6 +316,58 @@ describe('pai', () => {
     halt.abort()
     expect(await failing.done).toBe(0)
   }, 90_000)
+
+  it('init ends with a code from pai in the background, only while there\'s no other device, and doesn\'t hang on a silent one', async () => {
+    const cwd = await tempdir('cwd')
+    const user = await tempdir('user')
+    const home = join(await tempdir('home'), 'pai')
+    const sys = fakeLinux(user, 'yes')
+    const init = async (): Promise<string> => {
+      const c = cli(['init', '--home', home], { cwd, env: { PATH: '' }, input: 'y\n\n', system: sys, startWait: 1000 })
+      expect(await c.done).toBe(0)
+      return c.out()
+    }
+    await init()
+
+    // Stands in for the daemon the service would start.
+    let devices = 1
+    let silent = false
+    let invites = 0
+    const server = createServer((req, res) => {
+      if (silent) return
+      if (req.method === 'POST') invites++
+      res.end(JSON.stringify(req.method === 'POST'
+        ? { code: '7KQ2-9XHM-0000-0000-0000', expires: Date.now() + 1000 }
+        : { identity: '', device: '', devices: Array.from({ length: devices }, () => ({ device: '', name: null, connected: false })) }))
+    })
+    await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve) })
+    later(async () => { server.closeAllConnections(); server.close() })
+    await writeFile(join(home, 'daemon-token'), 'token\n')
+    await writeFile(join(home, 'daemon.json'), JSON.stringify({ url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, pid: process.pid }))
+
+    const code = await init()
+    expect(code).toContain('7KQ2-9XHM-0000-0000-0000')
+    expect(code).toMatch(/[▀▄█]/)
+    expect(invites).toBe(1)
+
+    devices = 2
+    const more = await init()
+    expect(more).toMatch(/To add a phone or another computer: `pai device invite`/)
+    expect(more).not.toContain('Add your phone')
+    expect(invites).toBe(1)
+
+    silent = true
+    expect(await init()).toMatch(/For your phone: run `pai device invite`/)
+
+    // A daemon in a terminal, to be restarted: a code from it wouldn't last.
+    silent = false
+    devices = 1
+    const running = cli(['init', '--home', home], { cwd, env: { PATH: '' }, input: 'n\n', system: sys })
+    expect(await running.done).toBe(0)
+    expect(running.out()).toMatch(/running already: stop it[\s\S]*after that: `pai device invite`/)
+    expect(running.out()).not.toContain('Add your phone')
+    expect(invites).toBe(1)
+  }, 30_000)
 
   it('Ctrl-C while init asks stops it, with no identity made', async () => {
     const cwd = await tempdir('cwd')

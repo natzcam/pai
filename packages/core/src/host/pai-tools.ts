@@ -61,6 +61,14 @@ export const PAI_TOOLS: Array<{ name: PaiToolName, description: string, inputSch
   }
 ]
 
+// What a tool call the person turned down with what to do instead says,
+// before their words: without it an agent takes them for the tool's error.
+export const SAID_NO_BUT = 'The person said no to this, and says to do this instead:'
+
+// What an agent that asks for permission is told about that (Claude Code:
+// the others take a plain no), in a group's or a workflow's turn too.
+export const SAID_NO_GUIDE = `When the person turns down a tool call, it fails. If that error starts with "${SAID_NO_BUT}", what follows is the person's own message to you, typed on their phone: do as it says, like any message of theirs, and don't try the same call again.`
+
 // What the agent is told about them.
 export const PAI_GUIDE = `The person follows this conversation on their phone, through pai. It has tools for that (in Claude Code, prefixed mcp__pai_host__; in Antigravity, on the pai_host MCP server):
 - ask_user: when you need them to choose or decide, ask with options instead of asking in your reply.

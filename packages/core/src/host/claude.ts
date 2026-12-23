@@ -7,7 +7,7 @@
 import { writeFile } from 'node:fs/promises'
 import { spawnGroup } from '../util/spawn.js'
 import { APPROVER_TOOL, PAI_MCP_TOOLS } from './approver.js'
-import { PAI_GUIDE } from './pai-tools.js'
+import { PAI_GUIDE, SAID_NO_GUIDE } from './pai-tools.js'
 import { READ_TOOLS, clip, jsonLines, startError, summarize } from './turn.js'
 import type { TurnContext, TurnResult } from './turn.js'
 
@@ -17,13 +17,15 @@ export async function claudeTurn (ctx: TurnContext): Promise<TurnResult> {
   const helps = ctx.paiTool !== null
   await writeFile(mcp, JSON.stringify({ mcpServers: { pai_host: { command: process.execPath, args: [script], env: { PAI_HOST_SOCKET: socket, PAI_HOST_TOKEN: token, ...(helps ? { PAI_HOST_TOOLS: '1' } : {}) } } } }))
   const prompt = !a.session && a.instructions ? `${a.instructions}\n\n${ctx.text}` : ctx.text
+  const told = [helps ? PAI_GUIDE : null, a.mode === 'read' ? null : SAID_NO_GUIDE].filter((s) => s !== null)
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--disable-slash-commands', '--mcp-config', mcp,
     ...(a.mode === 'read'
       ? ['--permission-mode', 'dontAsk', '--tools', READ_TOOLS]
       : ['--permission-mode', a.mode === 'edits' ? 'acceptEdits' : 'default', '--permission-prompt-tool', APPROVER_TOOL]),
     // Its questions come through pai's, which the phone shows.
-    ...(helps ? ['--allowedTools', PAI_MCP_TOOLS.join(','), '--disallowedTools', 'AskUserQuestion', '--append-system-prompt', PAI_GUIDE] : []),
+    ...(helps ? ['--allowedTools', PAI_MCP_TOOLS.join(','), '--disallowedTools', 'AskUserQuestion'] : []),
+    ...(told.length > 0 ? ['--append-system-prompt', told.join('\n\n')] : []),
     ...(a.model ? ['--model', a.model] : []),
     ...(a.session ? ['--resume', a.session] : [])
   ]

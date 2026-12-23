@@ -8,11 +8,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import * as Clipboard from 'expo-clipboard'
-import type { ScrollViewInstance } from 'react-native'
 import type { ChatActions, ChatItem, Suggestion } from './chat'
 import type { Diff, DiffSize } from './hosts'
 import { patchLines } from './patch'
-import { Body, Button, Command, Field, Header, Icon, IconButton, KeyboardScreen, Mine, Note, Prose, Small, StateDot, TOUCH, radius, space, type, useTheme } from './ui'
+import { Body, Button, Command, Field, Header, Icon, IconButton, KeyboardScreen, Mine, Note, Prose, Small, StateDot, TOUCH, radius, space, type, useFollow, useTheme } from './ui'
 
 export interface ChatProps {
   title: string
@@ -80,7 +79,6 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
   const [sending, setSending] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [showDiff, setShowDiff] = useState(false)
-  const scroll = useRef<ScrollViewInstance>(null)
   // Busy now, for a confirm that was opened before a turn started.
   const working = useRef(busy)
   working.current = busy
@@ -88,7 +86,7 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
   const asking = items.filter((i): i is Question => i.kind === 'question' && i.state === 'waiting')
   const next = suggested(items, busy)
 
-  useEffect(() => { scroll.current?.scrollToEnd({ animated: true }) }, [items.length])
+  const { follow, scroll } = useFollow([items, error, failed, showDiff])
 
   // How much it has changed so far, for the bar: read once it's idle.
   const [size, setSize] = useState<DiffSize | null>(null)
@@ -99,7 +97,9 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
     return () => { alive = false }
   }, [diffSize, busy])
 
+  // What you do shows at the end: the message, or why it failed.
   const act = async (fn: () => Promise<void>): Promise<void> => {
+    follow()
     setFailed(null)
     try {
       await fn()
@@ -168,11 +168,11 @@ export function Chat ({ title, subtitle, items, busy, error, actions, onBack, di
           </>
         )}
       />
-      <ScrollView ref={scroll} contentContainerStyle={styles.items} keyboardShouldPersistTaps='handled'>
+      <ScrollView {...scroll} contentContainerStyle={styles.items} keyboardShouldPersistTaps='handled'>
         {items.length === 0 && <Small>Say what you want done. It works in its folder, asks you before anything that needs your yes, and you can stop it any time.</Small>}
         {shown(items).map((s) => s.kind === 'steps' ? <Steps key={s.key} tools={s.tools} /> : <Item key={s.item.key} item={s.item} />)}
         {error !== null && <Note color={t.warn}>{error}</Note>}
-        {failed !== null && <Note color={t.danger}>{failed}</Note>}
+        {failed !== null && failed !== error && <Note color={t.danger}>{failed}</Note>}
       </ScrollView>
       {waiting.length > 0
         ? <Ask key={waiting[0]!.id} approval={waiting[0]!} more={waiting.length - 1} canAlways={canAlways === true} canSayWhy={canSayWhy === true} onStop={() => { void act(actions.stop) }} onAnswer={async (allow, always, message) => { await act(async () => { await actions.approve(waiting[0]!.id, allow, always, message) }) }} />
@@ -216,11 +216,11 @@ function Item ({ item }: { item: ChatItem }): ReactNode {
       return (
         <View style={styles.line}>
           <Icon name={item.state === 'allowed' ? 'checkmark-circle' : item.state === 'denied' ? 'close-circle' : 'time-outline'} size={16} color={item.state === 'allowed' ? t.ok : t.muted} />
-          <Small>{item.state === 'allowed' ? 'Allowed' : item.state === 'denied' ? 'Denied' : 'Not answered'} {item.tool}: {item.summary}</Small>
+          <Small shrink>{item.state === 'allowed' ? 'Allowed' : item.state === 'denied' ? 'Denied' : 'Not answered'} {item.tool}: {item.summary}</Small>
         </View>
       )
     case 'done':
-      return <View style={styles.line}><Small color={item.ok ? t.muted : t.danger}>{item.ok ? `Done${item.cost !== null ? ` · $${item.cost.toFixed(2)}` : ''}` : `Stopped: ${item.why ?? 'it failed'}`}</Small></View>
+      return <View style={styles.line}><Small shrink color={item.ok ? t.muted : t.danger}>{item.ok ? `Done${item.cost !== null ? ` · $${item.cost.toFixed(2)}` : ''}` : item.why === 'Stopped' ? 'Stopped' : `Stopped: ${item.why ?? 'it failed'}`}</Small></View>
     case 'note':
       return <View style={styles.line}><Small>{item.text}</Small></View>
     case 'question':
@@ -232,7 +232,7 @@ function Item ({ item }: { item: ChatItem }): ReactNode {
           {item.steps.map((s, i) => <Small key={i}>{i + 1}. {s}</Small>)}
           <View style={styles.line}>
             <Icon name={item.state === 'answered' ? 'chatbubble-outline' : 'time-outline'} size={16} color={item.state === 'answered' ? t.accent : t.muted} />
-            <Small color={item.state === 'answered' ? t.text : t.muted}>{item.state === 'answered' ? `You: ${item.answer ?? ''}` : 'Not answered'}</Small>
+            <Small shrink color={item.state === 'answered' ? t.text : t.muted}>{item.state === 'answered' ? `You: ${item.answer ?? ''}` : 'Not answered'}</Small>
           </View>
         </View>
       )

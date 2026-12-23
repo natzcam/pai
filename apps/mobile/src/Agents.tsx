@@ -37,7 +37,7 @@ const HARNESSES: Array<{ harness: Harness, label: string, about: string }> = [
   { harness: 'local', label: 'Local model', about: 'A model on the computer (Ollama, LM Studio): it only talks, with no tools.' }
 ]
 
-export function Agents ({ status, statusDot, onNested }: { status: string, statusDot: ReactNode, onNested: (nested: boolean) => void }): ReactNode {
+export function Agents ({ status, statusDot, peers, onNested }: { status: string, statusDot: ReactNode, peers: number, onNested: (nested: boolean) => void }): ReactNode {
   const [screen, setScreen] = useState<Screen>({ at: 'list' })
   const back = useCallback((): void => { setScreen({ at: 'list' }) }, [])
   useEffect(() => { onNested(screen.at !== 'list') }, [screen.at, onNested])
@@ -64,12 +64,12 @@ export function Agents ({ status, statusDot, onNested }: { status: string, statu
   }, [])
   if (screen.at === 'host-chat') return <HostChat host={screen.host} agent={screen.agent} onBack={back} />
   if (screen.at === 'new') return <NewAgent onDone={back} />
-  return <WorkScreens screen={screen} open={setScreen} back={back} status={status} statusDot={statusDot} />
+  return <WorkScreens screen={screen} open={setScreen} back={back} status={status} statusDot={statusDot} peers={peers} />
 }
 
 // The list, and the screens of your groups and workflows (which follow
 // the work as it changes).
-function WorkScreens ({ screen, open, back, status, statusDot }: { screen: Screen, open: (s: Screen) => void, back: () => void, status: string, statusDot: ReactNode }): ReactNode {
+function WorkScreens ({ screen, open, back, status, statusDot, peers }: { screen: Screen, open: (s: Screen) => void, back: () => void, status: string, statusDot: ReactNode, peers: number }): ReactNode {
   const { work } = useWork()
   const group = (id: string | null) => work?.groups.find((g) => g.id === id) ?? null
   const flow = (id: string | null) => work?.flows.find((f) => f.id === id) ?? null
@@ -95,7 +95,7 @@ function WorkScreens ({ screen, open, back, status, statusDot }: { screen: Scree
     case 'run':
       return <RunView run={work?.runs.find((r) => r.id === screen.id) ?? null} onBack={() => { flow(screen.flow) !== null ? open({ at: 'flow', id: screen.flow }) : back() }} />
   }
-  return <AgentList open={open} status={status} statusDot={statusDot} work={work} />
+  return <AgentList open={open} status={status} statusDot={statusDot} peers={peers} work={work} />
 }
 
 // What the inbox lists: an agent on a computer, a group,
@@ -120,11 +120,13 @@ const RANK: Record<Entry['state'], number> = { needs: 0, working: 1, idle: 2 }
 
 // Every agent in one list, whichever computer it's on, sorted by
 // what needs you: then what's working, then the rest, latest first.
-function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => void, status: string, statusDot: ReactNode, work: Work | null }): ReactNode {
+function AgentList ({ open, status, statusDot, peers, work }: { open: (s: Screen) => void, status: string, statusDot: ReactNode, peers: number, work: Work | null }): ReactNode {
   const t = useTheme()
   const [found, setFound] = useState<Array<{ host: Host, agents: HostAgent[] | null, error: string | null }> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
+  // How many devices were connected when the list was last read for it.
+  const [loadedFor, setLoadedFor] = useState<number | null>(null)
   // 'all', a computer's device key, or 'groups'.
   const [filter, setFilter] = useState('all')
 
@@ -145,11 +147,16 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
     }
   }, [])
 
+  // Again when a device connects or goes: what it hosts comes with it.
   useEffect(() => {
-    void load()
+    let alive = true
+    setLoadedFor(null)
+    load().finally(() => { if (alive) setLoadedFor(peers) })
     const every = setInterval(() => { void load() }, 8000)
-    return () => { clearInterval(every) }
-  }, [load])
+    return () => { alive = false; clearInterval(every) }
+  }, [load, peers])
+  // Connected, and what's connected hasn't said yet whether it hosts.
+  const asking = peers > 0 && loadedFor !== peers
 
   const hostName = (h: Host): string => h.info.name || h.name || 'computer'
   const entries: Entry[] = [
@@ -196,8 +203,16 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
       {error !== null && <Note color={t.danger}>{error}</Note>}
       {found?.map(({ host, error: failed }) => failed !== null && <Note key={host.device} color={t.danger}>{hostName(host)}: {failed}</Note>)}
 
-      {found === null && <Small>Looking for your computers…</Small>}
-      {found !== null && found.length === 0 && (
+      {(found === null || (found.length === 0 && asking)) && <Small>Looking for your computers…</Small>}
+      {found !== null && found.length === 0 && peers === 0 && (
+        <Section title='Your computers'>
+          <Card>
+            <Text style={[type.headline, { color: t.text }]}>Not connected to a computer</Text>
+            <Small>Still looking. Your agents show up here once this phone is online and a computer of yours is on, with pai running.</Small>
+          </Card>
+        </Section>
+      )}
+      {found !== null && found.length === 0 && peers > 0 && !asking && (
         <Section title='Your computers'>
           <Card>
             <Text style={[type.headline, { color: t.text }]}>No computer is hosting agents</Text>
@@ -206,7 +221,7 @@ function AgentList ({ open, status, statusDot, work }: { open: (s: Screen) => vo
           </Card>
         </Section>
       )}
-      {found !== null && entries.length === 0 && <Empty>No agents yet. Tap + to make one on a computer, or a group or workflow of them.</Empty>}
+      {found !== null && found.length > 0 && entries.length === 0 && <Empty>No agents yet. Tap + to make one on a computer, or a group or workflow of them.</Empty>}
       </View>
       {shown.map((e) => <EntryRow key={e.key} entry={e} />)}
     </ScrollView>
@@ -280,7 +295,13 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => { hosts.hosts().then(setList, () => { setList([]) }) }, [])
+  // A computer that connects meanwhile shows up too.
+  useEffect(() => {
+    const look = (): void => { hosts.hosts().then(setList, () => { setList((now) => now ?? []) }) }
+    look()
+    const every = setInterval(look, 5000)
+    return () => { clearInterval(every) }
+  }, [])
 
   const make = async (): Promise<void> => {
     setBusy(true)
@@ -306,6 +327,7 @@ function NewAgent ({ onDone }: { onDone: () => void }): ReactNode {
     <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps='handled'>
       <Section title='Where it runs'>
         {list === null && <Small>Looking for your computers…</Small>}
+        {list !== null && list.length === 0 && <Small>No computer of yours is connected. One shows up here once it’s on, with pai running.</Small>}
         <Row>
           {list?.map((h) => <Choice key={h.device} icon='desktop-outline' selected={where?.device === h.device} label={h.info.name || h.name || 'computer'} onPress={() => { setWhere(h); setCwd(null); setServer(null) }} />)}
         </Row>
@@ -363,8 +385,11 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
   const [at, setAt] = useState<Folders | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [typed, setTyped] = useState('')
-  const go = useCallback((path?: string) => {
+  // Its error shows where you asked: by the path field, or over the list.
+  const [byPath, setByPath] = useState(false)
+  const go = useCallback((path?: string, fromField = false) => {
     setError(null)
+    setByPath(fromField)
     hosts.folders(host.device, path).then((f) => { setAt(f); setTyped('') }, (err: Error) => { setError(err.message) })
   }, [host.device])
   const home = host.info.home
@@ -378,7 +403,7 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
         </List>
       )}
       {picked !== null && !browsing && wide(picked, home) && <Note color={t.warn}>The agent can reach everything in {picked}. A project's own folder keeps it to that project.</Note>}
-      {error !== null && <Note color={t.danger}>{error}</Note>}
+      {error !== null && !(byPath && browsing) && <Note color={t.danger}>{error}</Note>}
       {at !== null && browsing && (
         <>
           <Body mono muted>{at.path}</Body>
@@ -392,11 +417,12 @@ function FolderPicker ({ host, picked, onPick }: { host: Host, picked: string | 
           {at.more > 0 && <Small>And {at.more} more: go to one by its path.</Small>}
           <Row>
             <View style={{ flex: 1 }}>
-              <Field value={typed} onChangeText={setTyped} placeholder='Or a path, like ~/code/app' accessibilityLabel='Folder path' autoCapitalize='none' autoCorrect={false} returnKeyType='go' onSubmitEditing={() => { if (typed.trim() !== '') go(typed.trim().replace(/^~(?=\/|$)/, home)) }} />
+              <Field value={typed} onChangeText={setTyped} placeholder='Or a path, like ~/code/app' accessibilityLabel='Folder path' autoCapitalize='none' autoCorrect={false} returnKeyType='go' onSubmitEditing={() => { if (typed.trim() !== '') go(typed.trim().replace(/^~(?=\/|$)/, home), true) }} />
             </View>
-            <Button kind='plain' label='Go' grow={false} disabled={typed.trim() === ''} onPress={() => { go(typed.trim().replace(/^~(?=\/|$)/, home)) }} />
+            <Button kind='plain' label='Go' grow={false} disabled={typed.trim() === ''} onPress={() => { go(typed.trim().replace(/^~(?=\/|$)/, home), true) }} />
           </Row>
-          <Row><Button icon='checkmark' label='Use this folder' onPress={() => { onPick(at.path); setBrowsing(false) }} /></Row>
+          {error !== null && byPath && <Note color={t.danger}>{error}</Note>}
+          <Row><Button icon='checkmark' label='Use this folder' disabled={typed.trim() !== ''} onPress={() => { onPick(at.path); setBrowsing(false) }} /></Row>
         </>
       )}
     </Section>
