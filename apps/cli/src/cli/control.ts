@@ -92,11 +92,12 @@ async function readBody (req: IncomingMessage): Promise<Record<string, unknown>>
 }
 
 // The CLI's side.
-export async function control<T> (at: { url: string, token: string }, method: 'GET' | 'POST', body?: object, path: '/devices' | '/status' = '/devices'): Promise<T> {
+export async function control<T> (at: { url: string, token: string }, method: 'GET' | 'POST', body?: object, path: '/devices' | '/status' = '/devices', signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${at.url}${path}`, {
     method,
     headers: { authorization: `Bearer ${at.token}`, ...(body ? { 'content-type': 'application/json' } : {}) },
-    ...(body ? { body: JSON.stringify(body) } : {})
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(signal ? { signal } : {})
   })
   const out = await res.json() as T & { error?: string }
   if (!res.ok) throw new Error(out.error ?? `pai said ${res.status}`)

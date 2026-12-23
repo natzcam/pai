@@ -53,8 +53,9 @@ devices hold.
 - **Joining** (`pairing.ts`): `inviteDevice` makes a pairing code, 95
   random bits and a check character as 20 Crockford base32 characters
   (`7KQ2-…`; case, dashes, O and I/L don't matter; a mistyped character
-  is caught at once), used once and lapsing after a day. At a terminal,
-  `pai device invite` also draws it as a QR (on stderr; stdout is the code
+  is caught at once), used once and lapsing after a day. `pai init`, with
+  no other device yet, ends with one and its QR, once the daemon it
+  started answers. At a terminal, `pai device invite` also draws it as a QR (on stderr; stdout is the code
   alone, for a pipe), which the app's Join scans. Both sides
   derive a DHT topic and a key from it (HKDF). The inviting device
   listens on the topic; the new device (`joinDevice`) connects on a swarm
@@ -311,7 +312,10 @@ Claude Code config folder), `host/`, and while the daemon runs
 other OpenAI-compatible servers at their usual ports, and well-known
 coding agents pai has no driver for), asks for the name and
 the Claude Code config folder, keeps them in `setup.json`, and then runs
-the daemon in the same process. `pai daemon` runs the `Pai` and its
+the daemon: in the background, or in the same process. With no other
+device yet, it ends with a pairing code from that daemon (waiting up to
+30 s for the background one to start, and as long for its answers, or
+else saying how to get one). `pai daemon` runs the `Pai` and its
 `Host`, and serves the CLI on loopback (`cli/control.ts`: HTTP on 127.0.0.1, a bearer token, the Host
 header checked and browsers refused) for `pai device invite | list |
 remove`.

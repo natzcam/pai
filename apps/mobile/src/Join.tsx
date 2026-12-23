@@ -1,7 +1,8 @@
 // Before anything else, the phone joins its person's identity as one more
 // device. It's the first screen after installing, so it starts from
-// nothing: set up pai on a computer (`pai init`), get a pairing code there
-// (`pai device invite`), and scan its QR or type it here.
+// nothing: set up pai on a computer (`pai init`, which ends with a pairing
+// code and its QR; `pai device invite` makes another), and scan the QR or
+// type the code here.
 import { useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
@@ -59,15 +60,13 @@ export function Join ({ onJoined }: { onJoined: (status: Status) => void }): Rea
           <Body>Your coding agents run on your computers. This phone is where you start them, talk to them, and say yes or no to what they ask.</Body>
         </View>
 
-        <Step n={1} title='Set up pai on your computer' detail='Install it from github.com/natzcam/pai, then run this. Keep pai running there: your agents live on it. Done already? Go to step 2.'>
+        <Step n={1} title='Set up pai on your computer' detail='Install it from github.com/natzcam/pai, then run this. It ends with a pairing code and its QR. Keep pai running there: your agents live on it.'>
           <Command boxed>pai init</Command>
+          <Small>No code there, or it’s used? This makes a new one (in another terminal if pai runs in one):</Small>
+          <Command>pai device invite</Command>
         </Step>
 
-        <Step n={2} title='Get a pairing code there' detail='If pai is running in a terminal, use another one. This prints a code and its QR.'>
-          <Command boxed>pai device invite</Command>
-        </Step>
-
-        <Step n={3} title='Join with the code'>
+        <Step n={2} title='Join with the code'>
           <Field value={name} onChangeText={setName} placeholder='This phone’s name' autoCapitalize='none' accessibilityLabel='Phone name' />
           <Field value={code} onChangeText={setCode} placeholder='Pairing code (7KQ2-…)' autoCapitalize='characters' autoCorrect={false} accessibilityLabel='Invite code' />
           {scanning && (
